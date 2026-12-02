@@ -64,3 +64,4 @@ export {
   type TransitionDefinition,
 } from "./definition.js";
 export { definitionJsonSchema, type JsonSchema } from "./json-schema.js";
+export { builtInFieldJsonSchema, builtInSchema, fieldKinds, type BuiltInField, type FieldKind } from "./fields.js";
