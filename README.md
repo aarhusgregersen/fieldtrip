@@ -130,7 +130,29 @@ expect(outcome.path).toEqual(["company", "useCase", "shopify", "invite", "done"]
 - Answers for unknown steps or fields throw, since answers built with dynamic keys typecheck loosely and a typo would otherwise be ignored.
 - `runSync` is the synchronous version.
 
-## Analysis
+## Saving answers per step on a server
+
+An app that saves each page to a server as the user submits it has two problems the client doesn't: the server must forget answers to fields that got hidden, and it must route without knowing the path the user took.
+
+`stepAnswers(flow, state, step?)` is what to save for a step (the current one by default): the inputs of its visible fields, and the hidden fields that still hold a value. Inputs of hidden fields stay in `state` so they come back if the field is shown again, but the server should clear them or it keeps routing on a stale answer.
+
+```ts
+stepAnswers(flow, state); // { set: { name: "Kim", isCompany: false }, cleared: ["company"] }
+pathInputs(flow, state);  // { details: { name: "Kim", isCompany: false }, contact: { email: "…" } } — visible inputs per step on the path
+```
+
+`advance(flow, { from, answers })` decides where a step leads, given the answers stored per step:
+
+```ts
+await advance(flow, { from: "details", answers: { about: { … }, details: { … } } });
+// { ok: true, step: "ending", status: "active", values } | { ok: false, issues }
+```
+
+- `from` is validated like `next` does, and its transitions are evaluated the same way.
+- Every other answered step counts as known, parsed by its schemas with hidden fields left out. There's no route to replay, so unanswered optional steps and cycles don't matter, unlike `run`.
+- Answers from an abandoned branch count too: clear them (that's what `cleared` is for) or leave them out.
+- `advanceSync` is the synchronous version.
+
 
 ```ts
 paths(onboarding);

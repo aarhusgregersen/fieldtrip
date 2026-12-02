@@ -47,6 +47,15 @@ export {
 } from "./session.js";
 export { analyze, edges, paths, terminals, type Diagnostic, type Edge } from "./analyze.js";
 export { run, runSync, type Answers, type RunResult } from "./run.js";
+export {
+  advance,
+  advanceSync,
+  pathInputs,
+  stepAnswers,
+  type AdvanceInput,
+  type AdvanceResult,
+  type StepAnswers,
+} from "./answers.js";
 export type { StandardSchemaV1 } from "./standard-schema.js";
 export {
   checkDefinition,

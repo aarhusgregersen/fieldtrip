@@ -1,7 +1,7 @@
 import { type AnyFlow, type FlowValues, type StepInputs, type StepName, stepOf } from "./define.js";
 import type { StandardSchemaV1 } from "./standard-schema.js";
 
-type StepRecords = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+export type StepRecords = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 export interface FlowState<FL extends AnyFlow = AnyFlow> {
   readonly status: "active" | "complete";
@@ -67,7 +67,7 @@ export function visibleFields<FL extends AnyFlow>(flow: FL, state: FlowState<FL>
   return visibleAt(flow, state.current, state.inputs[state.current] ?? {}, pathValues(state));
 }
 
-function visibleAt(flow: AnyFlow, name: string, inputs: Readonly<Record<string, unknown>>, earlier: StepRecords): string[] {
+export function visibleAt(flow: AnyFlow, name: string, inputs: Readonly<Record<string, unknown>>, earlier: StepRecords): string[] {
   const step = stepOf(flow, name);
   const draft = draftAt(flow, name, inputs);
   const all = { ...earlier, [name]: draft };
@@ -81,7 +81,7 @@ function visibleAt(flow: AnyFlow, name: string, inputs: Readonly<Record<string, 
 const asyncSchemas = new WeakSet<StandardSchemaV1>();
 
 // Async validation may have side effects (e.g. a request), so each async schema is only called once to find out.
-function validateSync(schema: StandardSchemaV1, value: unknown): StandardSchemaV1.Result<unknown> | undefined {
+export function validateSync(schema: StandardSchemaV1, value: unknown): StandardSchemaV1.Result<unknown> | undefined {
   if (asyncSchemas.has(schema)) return undefined;
   const result = schema["~standard"].validate(value);
   if (!(result instanceof Promise)) return result;
@@ -120,7 +120,7 @@ function validationInput<FL extends AnyFlow>(flow: FL, state: FlowState<FL>) {
   return { step: stepOf(flow, state.current), inputs, earlier, visible: visibleAt(flow, state.current, inputs, earlier) };
 }
 
-function settle(flow: AnyFlow, name: string, parsed: Parsed, earlier: StepRecords): Validation {
+export function settle(flow: AnyFlow, name: string, parsed: Parsed, earlier: StepRecords): Validation {
   const values: Record<string, unknown> = {};
   const issues: Record<string, readonly string[]> = {};
   for (const [field, result] of parsed) {
@@ -221,7 +221,7 @@ function parseSync(
   return validation.ok ? validation.values : undefined;
 }
 
-function enter(
+export function enter(
   flow: AnyFlow,
   target: string,
   values: Readonly<Record<string, unknown>>,
@@ -261,7 +261,7 @@ export function result<FL extends AnyFlow>(_flow: FL, state: FlowState<FL>): Flo
   return pathValues(state) as FlowValues<FL>;
 }
 
-function pathValues<FL extends AnyFlow>(state: FlowState<FL>): StepRecords {
+export function pathValues<FL extends AnyFlow>(state: FlowState<FL>): StepRecords {
   const steps = state.status === "complete" ? path(state) : state.history;
   return Object.fromEntries(
     steps.flatMap((s) => (state.values[s] ? [[s, state.values[s]] as const] : [])),
