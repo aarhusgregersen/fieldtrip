@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineFlow, run } from "../src/index.js";
+import { defineFlow, run, runSync } from "../src/index.js";
 import { onboarding } from "./onboarding.js";
 
 describe("run", () => {
@@ -69,5 +69,39 @@ describe("answers that don't match the flow", () => {
     await expect(run(onboarding, { company: { nmae: "Acme" } as never })).rejects.toThrow(
       'unknown field "company.nmae"',
     );
+  });
+});
+
+describe("cycles", () => {
+  const cycle = defineFlow({
+    start: "a",
+    steps: {
+      a: { fields: { x: z.number() }, next: "b" },
+      b: { fields: { y: z.string() }, next: [{ to: "a", when: (v) => v.y === "again" }, { to: "end" }] },
+      end: {},
+    },
+  });
+
+  it("stops with status looped when the answers go round forever", () => {
+    const outcome = runSync(cycle, { a: { x: 1 }, b: { y: "again" } });
+
+    expect(outcome.status).toBe("looped");
+    expect(outcome.path).toEqual(["a", "b", "a", "b", "a"]);
+  });
+
+  it("follows a cycle that ends once later answers are known", async () => {
+    const flow = defineFlow({
+      start: "a",
+      steps: {
+        a: { fields: { x: z.number() }, next: [{ to: "end", when: (_, all) => all.b !== undefined }, { to: "b" }] },
+        b: { fields: { y: z.string() }, next: "a" },
+        end: {},
+      },
+    });
+
+    const outcome = await run(flow, { a: { x: 1 }, b: { y: "once" } });
+
+    expect(outcome.status).toBe("complete");
+    expect(outcome.path).toEqual(["a", "b", "a", "end"]);
   });
 });
