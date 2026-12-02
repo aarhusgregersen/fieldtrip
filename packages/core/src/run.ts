@@ -72,7 +72,7 @@ function* play<FL extends AnyFlow>(
 }
 
 // Answers are often built with dynamic keys the type system can't check, and a typo would silently be ignored.
-function checkAnswers(flow: AnyFlow, answers: Readonly<Record<string, unknown>>) {
+export function checkAnswers(flow: AnyFlow, answers: Readonly<Record<string, unknown>>) {
   for (const [step, inputs] of Object.entries(answers)) {
     if (!(step in flow.steps)) throw new FlowStateError(`Answers refer to unknown step "${step}"`);
     for (const field of Object.keys(inputs ?? {})) {
