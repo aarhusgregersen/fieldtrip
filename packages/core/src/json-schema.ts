@@ -1,9 +1,10 @@
 import { operators } from "./definition.js";
+import { builtInFieldJsonSchema } from "./fields.js";
 
 export type JsonSchema = { readonly [keyword: string]: unknown };
 
-// Field types are yours, so their schema is too; core only knows the flow around them.
-export function definitionJsonSchema(field: JsonSchema): JsonSchema {
+// Pass your own field schema when you map fields with the `schema` option.
+export function definitionJsonSchema(field: JsonSchema = builtInFieldJsonSchema): JsonSchema {
   const map = (value: JsonSchema, description: string) => ({ type: "object", description, additionalProperties: value });
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
@@ -23,7 +24,7 @@ export function definitionJsonSchema(field: JsonSchema): JsonSchema {
       condition: {
         type: "object",
         description:
-          "Compares an answer from a step against `value`. Only answers from steps already submitted on the user's path are known; anything else is undefined. Comparisons never coerce: 5 does not equal \"5\".",
+          "Compares an answer from a step against `value`. Only answers from steps already submitted on the user's path are known; anything else is undefined. For equals, notEquals, greaterThan and lessThan, `value` is read like an answer to the field, so \"18\" against a number field means 18.",
         required: ["step", "field", "op"],
         additionalProperties: false,
         properties: {
@@ -32,7 +33,7 @@ export function definitionJsonSchema(field: JsonSchema): JsonSchema {
           op: { enum: operators },
           value: {
             description:
-              "Required for equals, notEquals, contains, greaterThan and lessThan; greaterThan and lessThan need a number. Ignored by the other operators.",
+              "Required for equals, notEquals, contains, greaterThan and lessThan; greaterThan and lessThan need a number (or a value the field reads as one). Ignored by the other operators.",
           },
         },
       },

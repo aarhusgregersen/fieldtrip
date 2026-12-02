@@ -149,42 +149,63 @@ Analysis is structural: conditions are opaque, so every conditional edge is assu
 
 ## Flows defined at runtime
 
-When end users build flows (a form builder, a CMS), the definition lives in a database and conditions must be data. `fromDefinition` compiles that into the same `Flow`, so everything above — sessions, `run`, analysis — works unchanged. You map your own field types to schemas; core never needs to know what a slider is.
+When end users build flows (a form builder, a CMS), the definition lives in a database and conditions must be data. `fromDefinition` compiles that into the same `Flow`, so everything above — sessions, `run`, analysis — works unchanged.
 
 ```ts
-const flow = fromDefinition(
-  {
-    start: "customer",
-    steps: {
-      customer: {
-        fields: { kind: { type: "choice", options: ["person", "company"] } },
-        next: [{ to: "vat", when: [{ step: "customer", field: "kind", op: "equals", value: "company" }] }, { to: "done" }],
-      },
-      vat: { fields: { cvr: { type: "text" } }, next: "done" },
-      done: {},
+const flow = fromDefinition({
+  start: "customer",
+  steps: {
+    customer: {
+      fields: { kind: { kind: "choice", options: ["person", "company"], required: true } },
+      next: [{ to: "vat", when: [{ step: "customer", field: "kind", op: "equals", value: "company" }] }, { to: "done" }],
     },
+    vat: { fields: { cvr: { kind: "text", required: true } }, next: "done" },
+    done: {},
   },
-  { schema: (field) => toZod(field) },
-);
+});
+```
+
+### Field kinds
+
+With built-in field kinds, a definition is self-contained: the browser and the server run the same JSON and decode answers identically, with no schema code to keep in sync between them.
+
+| Kind | Accepts | Blank means |
+|---|---|---|
+| `text` | a string (trimmed), or a number/boolean as text | unanswered |
+| `number` | a number or numeric string (`"18"`) | unanswered |
+| `boolean` | `true`/`"true"`, `false`/`"false"` | `false` |
+| `choice` | one of `options` | unanswered |
+| `multi` | any of `options`, as a list or a single value | `[]` |
+
+Answers arrive typed from a UI and as strings from a database or form post, so every kind accepts both. `required: true` rejects an unanswered field (for `boolean`: it must be `true`).
+
+For your own field types, pass a `schema` callback. It maps every field, so delegate the built-in ones to `builtInSchema`:
+
+```ts
+fromDefinition(definition, {
+  schema: (field) => (field.kind === "signature" ? signatureSchema : builtInSchema(field)),
+});
 ```
 
 Definitions support the same visibility rules as data: `visibleWhen: [conditions]` on a step and `fieldsVisibleWhen: { field: [conditions] }`.
 
-Operators: `equals`, `notEquals`, `contains`, `greaterThan`, `lessThan`, `isChecked`, `isNotChecked`, `isEmpty`, `isNotEmpty`. Conditions in one transition are ANDed; OR is separate transitions. Comparisons never coerce — that's the schema's job.
+Operators: `equals`, `notEquals`, `contains`, `greaterThan`, `lessThan`, `isChecked`, `isNotChecked`, `isEmpty`, `isNotEmpty`. Conditions in one transition are ANDed; OR is separate transitions.
+
+A condition compares against the parsed answer, so its `value` is parsed by the same field schema: `greaterThan "18"` on a `number` field compares with `18`, which is what a builder UI or a database storing everything as text means. This applies to `equals`, `notEquals`, `greaterThan` and `lessThan`. A value the schema rejects (or an async schema) is compared as written; `contains` is always compared as written, since it's one item or substring rather than a whole answer.
 
 ### Checking a definition
 
 `fromDefinition` throws on the first problem. `checkDefinition` collects all of them, each with its location, and adds the analysis — for a form builder showing errors next to what caused them, or an LLM writing definitions:
 
 ```ts
-checkDefinition(definition, { schema: (field) => toZod(field) });
+checkDefinition(definition);
 // [{ severity: "error", kind: "unknown-field", path: ["steps", "customer", "next", 0, "when", 0, "field"],
 //    message: 'Condition on step "customer" refers to unknown field "customer.knd"' },
 //  { severity: "warning", kind: "no-fallback", path: ["steps", "vat", "next"], message: "..." }]
 ```
 
-- **Errors** are what `fromDefinition` rejects: unknown steps and fields, and fields your `schema` mapper throws on.
-- **Warnings** compile but probably don't do what was meant: the analysis above, unknown operators, and comparisons that can never match (`greaterThan` against `"10"`).
+- **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
+- **Warnings** compile but probably don't do what was meant: the analysis above, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
 - The analysis is skipped while the start step or a transition target doesn't exist.
 
 Because conditions are data, `checkDefinition` also checks them against the routes through the flow. A condition only sees answers from steps the user has already submitted on their way there; anything else is missing:
@@ -193,18 +214,18 @@ Because conditions are data, `checkDefinition` also checks them against the rout
 |---|---|
 | `never-answered` | A condition on a step that comes later, or a step's `visibleWhen` reading its own fields. The answer is always missing. |
 | `maybe-unanswered` | `company.type notEquals "ngo"` on a step that people who never saw `company` also reach. `notEquals`, `isNotChecked` and `isEmpty` match a missing answer, so it is true for all of them. Also reported when the step can be skipped or the field hidden. |
-| `impossible-value` | `equals "compnay"` on a choice of `person`/`company`. The value is run through the field's schema; if the schema rejects or changes it (`z.coerce.number()` turns `"5"` into `5`), no answer can ever equal it. |
+| `impossible-value` | `equals "compnay"` on a choice of `person`/`company`. The value is run through the field's schema; if the schema rejects it, no answer can ever equal it. |
 
-`impossible-value` needs the `schema` option and runs each compared value through its field's schema once. An async schema is called too (its result is ignored), so avoid schemas with side effects there.
+`impossible-value` needs built-in fields or the `schema` option, and runs each compared value through its field's schema. An async schema is called too (its result is ignored), so avoid schemas with side effects there.
 
-`definitionJsonSchema(fieldSchema)` describes the definition format as JSON Schema, with your field types plugged in. Use it as a tool's input schema, to validate input before `checkDefinition`, or to tell an LLM what to produce. Steps and fields are maps keyed by name, which strict structured-output modes don't accept, so validate the output rather than relying on the model to follow it.
+`definitionJsonSchema()` describes the definition format as JSON Schema, with the built-in field kinds; pass your own field schema (`definitionJsonSchema(fieldSchema)`) if you use the `schema` option. Use it as a tool's input schema, to validate input before `checkDefinition`, or to tell an LLM what to produce. Steps and fields are maps keyed by name, which strict structured-output modes don't accept, so validate the output rather than relying on the model to follow it.
 
 Together they make a loop:
 
 ```ts
-let definition = await llm.generate({ prompt, schema: definitionJsonSchema(fieldSchema) });
+let definition = await llm.generate({ prompt, schema: definitionJsonSchema() });
 for (let attempt = 0; attempt < 3; attempt++) {
-  const issues = checkDefinition(definition, { schema });
+  const issues = checkDefinition(definition);
   if (issues.length === 0) break;
   definition = await llm.generate({ prompt, previous: definition, fix: issues });
 }

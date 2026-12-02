@@ -1,5 +1,6 @@
 import { analyze, closure, type Diagnostic } from "./analyze.js";
 import { compileStep, type Fields, type Flow, FlowDefinitionError, type Transition, validateFlow } from "./define.js";
+import { type BuiltInField, builtInSchema, isBuiltInField } from "./fields.js";
 import type { StandardSchemaV1 } from "./standard-schema.js";
 
 export const operators = [
@@ -70,48 +71,74 @@ export interface DefinitionIssue {
   readonly message: string;
 }
 
-export function fromDefinition<FD>(definition: FlowDefinition<FD>, options: FromDefinitionOptions<FD>): Flow {
-  const error = structuralIssues(definition).find((issue) => issue.severity === "error");
+// Without `schema`, every field must be a built-in kind; with it, `schema` maps every field and can call `builtInSchema`.
+export function fromDefinition(
+  definition: FlowDefinition<BuiltInField>,
+  options?: Partial<FromDefinitionOptions<BuiltInField>>,
+): Flow;
+export function fromDefinition<FD>(definition: FlowDefinition<FD>, options: FromDefinitionOptions<FD>): Flow;
+export function fromDefinition<FD>(definition: FlowDefinition<FD>, options: Partial<FromDefinitionOptions<FD>> = {}): Flow {
+  const fields = compileFields(definition, options.schema ?? ((fd) => builtInSchema(fd as BuiltInField)));
+  const error = [...structuralIssues(definition, fields.schemas), ...fields.issues].find((i) => i.severity === "error");
   if (error) throw new FlowDefinitionError(error.message);
-  return compile(definition, options.schema);
+  return compile(definition, fields.schemas);
 }
 
 // Collects every problem instead of throwing on the first, so a form builder or an agent can fix them in one go.
+// Without `schema`, fields with a `kind` are checked as built-in kinds and other fields aren't checked.
 export function checkDefinition<FD>(
   definition: FlowDefinition<FD>,
   options: Partial<FromDefinitionOptions<FD>> = {},
 ): DefinitionIssue[] {
-  const fields = options.schema ? compileFields(definition, options.schema) : { issues: [], schemas: {} };
-  const issues = [...structuralIssues(definition), ...fields.issues];
+  const fields = compileFields(
+    definition,
+    options.schema ?? ((fd) => (isBuiltInField(fd) ? builtInSchema(fd as BuiltInField) : undefined)),
+  );
+  const issues = [...structuralIssues(definition, fields.schemas), ...fields.issues];
   const compilable = !issues.some((i) => i.kind === "unknown-start" || i.kind === "unknown-target");
   if (!compilable) return issues;
-  return [
-    ...issues,
-    ...analysisIssues(definition, compile(definition, () => unvalidated)),
-    ...answerIssues(definition, fields.schemas),
-  ];
+  return [...issues, ...analysisIssues(definition, compile(definition, {})), ...answerIssues(definition, fields.schemas)];
 }
 
-function compile<FD>(definition: FlowDefinition<FD>, schema: FromDefinitionOptions<FD>["schema"]): Flow {
+function compile<FD>(definition: FlowDefinition<FD>, schemas: Schemas): Flow {
   const steps = Object.fromEntries(
     Object.entries(definition.steps).map(([name, s]) => {
       const fields: Fields = Object.fromEntries(
-        Object.entries(s.fields ?? {}).map(([field, fd]) => [field, schema(fd, { step: name, field })]),
+        Object.keys(s.fields ?? {}).map((field) => [field, schemas[name]?.[field] ?? unvalidated]),
       );
-      const transitions: Transition[] = transitionsOf(s).map((t) =>
-        t.when?.length ? { to: t.to, when: (_: unknown, all: AllValues) => matchesAll(t.when!, all) } : { to: t.to },
-      );
-      const visibleWhen = s.visibleWhen?.length ? (all: AllValues) => matchesAll(s.visibleWhen!, all) : undefined;
+      const parsed = (conditions: readonly ConditionDefinition[]) => conditions.map((c) => ({ ...c, value: expected(c, schemas) }));
+      const transitions: Transition[] = transitionsOf(s).map((t) => {
+        if (!t.when?.length) return { to: t.to };
+        const when = parsed(t.when);
+        return { to: t.to, when: (_: unknown, all: AllValues) => matchesAll(when, all) };
+      });
+      const visible = s.visibleWhen?.length ? parsed(s.visibleWhen) : undefined;
+      const visibleWhen = visible ? (all: AllValues) => matchesAll(visible, all) : undefined;
       const fieldsVisibleWhen = Object.fromEntries(
-        Object.entries(s.fieldsVisibleWhen ?? {}).map(([field, conditions]) => [
-          field,
-          (_: unknown, all: AllValues) => matchesAll(conditions, all),
-        ]),
+        Object.entries(s.fieldsVisibleWhen ?? {}).map(([field, conditions]) => {
+          const when = parsed(conditions);
+          return [field, (_: unknown, all: AllValues) => matchesAll(when, all)];
+        }),
       );
       return [name, compileStep({ fields, transitions, visibleWhen, fieldsVisibleWhen })];
     }),
   );
   return validateFlow({ id: definition.id, start: definition.start, steps });
+}
+
+const parsing: ReadonlySet<string> = new Set<Operator>(["equals", "notEquals", "greaterThan", "lessThan"]);
+
+// Answers are parsed by their field's schema, so the compared value is too: "18" against a number field means 18.
+// `contains` compares one item or substring, which the field's schema doesn't describe.
+function expected(c: ConditionDefinition, schemas: Schemas): unknown {
+  const schema = schemas[c.step]?.[c.field];
+  if (!schema || c.value === undefined || !parsing.has(c.op)) return c.value;
+  const result = schema["~standard"].validate(c.value);
+  if (result instanceof Promise) {
+    result.catch(() => {});
+    return c.value;
+  }
+  return result.issues ? c.value : result.value;
 }
 
 function transitionsOf<FD>(step: StepDefinition<FD>): readonly TransitionDefinition[] {
@@ -175,7 +202,7 @@ const error = issue("error");
 const warning = issue("warning");
 
 // Definitions come from a database or an LLM, so the type system can't catch references to missing steps or fields.
-function structuralIssues<FD>(definition: FlowDefinition<FD>): DefinitionIssue[] {
+function structuralIssues<FD>(definition: FlowDefinition<FD>, schemas: Schemas): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
 
   if (!has(definition.steps, definition.start)) {
@@ -185,7 +212,7 @@ function structuralIssues<FD>(definition: FlowDefinition<FD>): DefinitionIssue[]
   for (const [name, step] of Object.entries(definition.steps)) {
     const at = ["steps", name];
     const conditions = (list: readonly ConditionDefinition[] | undefined, path: DefinitionIssue["path"]) =>
-      list?.forEach((c, i) => issues.push(...conditionIssues(definition, name, c, [...path, i])));
+      list?.forEach((c, i) => issues.push(...conditionIssues(definition, schemas, name, c, [...path, i])));
 
     if (typeof step.next === "string") {
       if (!has(definition.steps, step.next)) {
@@ -222,6 +249,7 @@ function structuralIssues<FD>(definition: FlowDefinition<FD>): DefinitionIssue[]
 
 function conditionIssues<FD>(
   definition: FlowDefinition<FD>,
+  schemas: Schemas,
   step: string,
   c: ConditionDefinition,
   path: DefinitionIssue["path"],
@@ -242,9 +270,13 @@ function conditionIssues<FD>(
     );
   } else if (comparing.has(c.op) && c.value === undefined) {
     issues.push(warning("invalid-value", [...path, "value"], `Operator "${c.op}" needs a value to compare with`));
-  } else if (numeric.has(c.op) && typeof c.value !== "number") {
+  } else if (numeric.has(c.op) && typeof expected(c, schemas) !== "number") {
     issues.push(
-      warning("invalid-value", [...path, "value"], `Operator "${c.op}" never coerces, so a ${typeof c.value} value never matches`),
+      warning(
+        "invalid-value",
+        [...path, "value"],
+        `Operator "${c.op}" compares numbers, and ${JSON.stringify(c.value)} doesn't parse as one, so it never matches`,
+      ),
     );
   }
   return issues;
@@ -254,7 +286,7 @@ type Schemas = Readonly<Record<string, Readonly<Record<string, StandardSchemaV1>
 
 function compileFields<FD>(
   definition: FlowDefinition<FD>,
-  schema: FromDefinitionOptions<FD>["schema"],
+  schema: (field: FD, at: { readonly step: string; readonly field: string }) => StandardSchemaV1 | undefined,
 ): { issues: DefinitionIssue[]; schemas: Schemas } {
   const issues: DefinitionIssue[] = [];
   const schemas: Record<string, Record<string, StandardSchemaV1>> = {};
@@ -262,7 +294,8 @@ function compileFields<FD>(
     schemas[step] = {};
     for (const [field, fd] of Object.entries(s.fields ?? {})) {
       try {
-        schemas[step][field] = schema(fd, { step, field });
+        const compiled = schema(fd, { step, field });
+        if (compiled) schemas[step][field] = compiled;
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
         issues.push(error("invalid-field", ["steps", step, "fields", field], `Field "${step}.${field}" is invalid: ${reason}`));
@@ -356,7 +389,7 @@ function answerIssuesOf<FD>(
   }
 
   const schema = schemas[c.step]?.[c.field];
-  if (schema && (c.op === "equals" || c.op === "notEquals") && c.value !== undefined && !canBeAnswer(schema, c.value)) {
+  if (schema && (c.op === "equals" || c.op === "notEquals") && c.value !== undefined && !accepts(schema, c.value)) {
     const outcome = c.op === "equals" ? "never matches" : "always matches";
     issues.push(
       warning("impossible-value", [...path, "value"], `${JSON.stringify(c.value)} is never an answer to ${answer}, so ${c.op} ${outcome}`),
@@ -382,14 +415,13 @@ function whyMissing<FD>(
   return undefined;
 }
 
-// Answers are parsed values, so a value the schema rejects or transforms can never equal one.
-function canBeAnswer(schema: StandardSchemaV1, value: unknown): boolean {
+function accepts(schema: StandardSchemaV1, value: unknown): boolean {
   const result = schema["~standard"].validate(value);
   if (result instanceof Promise) {
     result.catch(() => {});
     return true;
   }
-  return !result.issues && isEqual(result.value, value);
+  return !result.issues;
 }
 
 interface Graph {

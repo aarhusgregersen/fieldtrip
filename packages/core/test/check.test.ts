@@ -271,7 +271,8 @@ describe("checkDefinition on conditions", () => {
     expect(kinds(at("notEquals", "kind", "compnay")).map((i) => i.message)).toEqual([
       '"compnay" is never an answer to "customer.kind", so notEquals always matches',
     ]);
-    expect(kinds(at("equals", "size", "5")).map((i) => i.kind)).toEqual(["impossible-value"]);
+    expect(kinds(at("equals", "size", "five")).map((i) => i.kind)).toEqual(["impossible-value"]);
+    expect(kinds(at("equals", "size", "5"))).toEqual([]);
     expect(kinds(at("equals", "size", 5))).toEqual([]);
     expect(checkDefinition(at("equals", "kind", "compnay"))).toEqual([]);
   });
