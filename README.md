@@ -129,6 +129,7 @@ expect(outcome.path).toEqual(["company", "useCase", "shopify", "invite", "done"]
 - A step counts as unanswered only when its answers are `undefined`. If your UI treats `""`, `[]` or `false` as empty, leave such steps out when building answers, so the status is `"unanswered"` rather than `"invalid"`.
 - Answers for unknown steps or fields throw, since answers built with dynamic keys typecheck loosely and a typo would otherwise be ignored.
 - `runSync` is the synchronous version.
+- Answers that go round a cycle forever (e.g. "edit again?" answered yes) stop with status `"looped"` instead of hanging. A step may be visited more than once: it's a loop only once a step is reached with the same answers known as on an earlier visit, so `path` shows the repeated lap.
 
 ## Analysis
 

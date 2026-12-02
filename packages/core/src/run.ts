@@ -20,7 +20,7 @@ export type RunResult<FL extends AnyFlow> = {
   readonly path: readonly StepName<FL>[];
   readonly values: FlowValues<FL>;
 } & (
-  | { readonly status: "complete" | "unanswered" }
+  | { readonly status: "complete" | "unanswered" | "looped" }
   | { readonly status: "invalid"; readonly issues: FieldIssues }
 );
 
@@ -48,11 +48,18 @@ function* play<FL extends AnyFlow>(
 ): Generator<FlowState<FL>, RunResult<FL>, NextResult<FL>> {
   checkAnswers(flow, answers);
   let state = start(flow);
-  const done = (extra: { status: "complete" | "unanswered" } | { status: "invalid"; issues: FieldIssues }) =>
+  const done = (extra: { status: "complete" | "unanswered" | "looped" } | { status: "invalid"; issues: FieldIssues }) =>
     ({ state, path: path(state), values: result(flow, state), ...extra }) as RunResult<FL>;
 
+  // Answers are fixed, so arriving at a step with the same values as before repeats the same route forever.
+  // A plain revisit isn't enough: conditions can read answers collected since the last visit.
+  const seen = new Set<string>();
   while (state.status === "active") {
     const step = state.current;
+    const visit = JSON.stringify([step, state.values]);
+    if (seen.has(visit)) return done({ status: "looped" });
+    seen.add(visit);
+
     const stepAnswers = answers[step] as Record<string, unknown> | undefined;
     const needsInput = Object.keys(stepOf(flow, step).fields).length > 0;
     if (needsInput && stepAnswers === undefined) return done({ status: "unanswered" });
