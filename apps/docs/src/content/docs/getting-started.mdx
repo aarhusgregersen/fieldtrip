@@ -1,0 +1,52 @@
+---
+title: Getting started
+description: Install fieldtrip and run your first flow.
+---
+
+```sh
+pnpm add @fieldtripjs/core zod
+```
+
+Fields are any [Standard Schema](https://standardschema.dev), so Zod, Valibot and ArkType all work. Core itself has no dependencies.
+
+## Define a flow
+
+```ts twoslash
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+
+const checkout = defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+    customer: {
+      fields: { kind: z.enum(["person", "company"]) },
+      next: [
+        { to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" },
+        //                                                     ^?
+        { to: "done" },
+      ],
+    },
+    vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+    done: {},
+  },
+});
+```
+
+Hover `all` above: every step is optional, because only steps on the path the user took have values.
+
+Typos are compile errors:
+
+```ts twoslash
+// @errors: 2820
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+// ---cut---
+defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE"]) }, next: "vatt" },
+    vat: {},
+  },
+});
+```

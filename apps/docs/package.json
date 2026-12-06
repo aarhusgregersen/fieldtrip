@@ -1,0 +1,19 @@
+{
+  "name": "@fieldtripjs/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "@fieldtripjs/core": "workspace:*",
+    "@fieldtripjs/react": "workspace:*",
+    "astro": "^7.4.14",
+    "expressive-code-twoslash": "^0.6.2",
+    "typescript": "^6.0.3",
+    "zod": "^4.6.5"
+  }
+}
