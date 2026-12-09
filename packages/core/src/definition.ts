@@ -28,6 +28,8 @@ export interface ConditionDefinition {
 }
 
 export interface TransitionDefinition {
+  // Comes back in issues, so a consumer can find its own rule after reordering `next`.
+  readonly id?: string;
   readonly to: string;
   // All conditions must hold; express OR as separate transitions.
   readonly when?: readonly ConditionDefinition[];
@@ -38,6 +40,8 @@ export interface StepDefinition<FD> {
   readonly visibleWhen?: readonly ConditionDefinition[];
   readonly fieldsVisibleWhen?: Readonly<Record<string, readonly ConditionDefinition[]>>;
   readonly next?: string | readonly TransitionDefinition[];
+  // Once any step sets `end`, a step without `next` that doesn't is a dead end instead of a finish.
+  readonly end?: boolean;
 }
 
 export interface FlowDefinition<FD> {
@@ -61,6 +65,7 @@ export type DefinitionIssueKind =
   | "never-answered"
   | "maybe-unanswered"
   | "impossible-value"
+  | "end-with-next"
   | Diagnostic["kind"];
 
 // Errors stop `fromDefinition`; warnings compile but probably don't do what was meant.
@@ -69,7 +74,17 @@ export interface DefinitionIssue {
   readonly kind: DefinitionIssueKind;
   readonly path: readonly (string | number)[];
   readonly message: string;
+  // What the issue is about, so a consumer can describe it without parsing `path`.
+  readonly step?: string;
+  readonly transition?: { readonly index: number; readonly to: string; readonly id?: string };
+  // The field a `fieldsVisibleWhen` rule or field definition is for; the field a condition reads is `condition.field`.
+  readonly field?: string;
+  readonly condition?: ConditionDefinition;
+  // How a condition behaves despite what it says: for never-answered and impossible-value.
+  readonly outcome?: "always" | "never";
 }
+
+type About = Omit<DefinitionIssue, "severity" | "kind" | "path" | "message">;
 
 // Without `schema`, every field must be a built-in kind; with it, `schema` maps every field and can call `builtInSchema`.
 export function fromDefinition(
@@ -95,10 +110,12 @@ export function checkDefinition<FD>(
     options.schema ?? ((fd) => (isBuiltInField(fd) ? builtInSchema(fd as BuiltInField) : undefined)),
   );
   const issues = [...structuralIssues(definition, fields.schemas), ...fields.issues];
-  const compilable = !issues.some((i) => i.kind === "unknown-start" || i.kind === "unknown-target");
+  const compilable = !issues.some((i) => uncompilable.has(i.kind));
   if (!compilable) return issues;
   return [...issues, ...analysisIssues(definition, compile(definition, {})), ...answerIssues(definition, fields.schemas)];
 }
+
+const uncompilable: ReadonlySet<DefinitionIssueKind> = new Set(["unknown-start", "unknown-target", "end-with-next"]);
 
 function compile<FD>(definition: FlowDefinition<FD>, schemas: Schemas): Flow {
   const steps = Object.fromEntries(
@@ -120,7 +137,7 @@ function compile<FD>(definition: FlowDefinition<FD>, schemas: Schemas): Flow {
           return [field, (_: unknown, all: AllValues) => matchesAll(when, all)];
         }),
       );
-      return [name, compileStep({ fields, transitions, visibleWhen, fieldsVisibleWhen })];
+      return [name, compileStep({ fields, transitions, visibleWhen, fieldsVisibleWhen, end: s.end })];
     }),
   );
   return validateFlow({ id: definition.id, start: definition.start, steps });
@@ -191,13 +208,40 @@ const unvalidated: StandardSchemaV1 = { "~standard": { version: 1, vendor: "fiel
 const has = (record: object | undefined, key: string) => record !== undefined && Object.hasOwn(record, key);
 
 function issue(severity: DefinitionIssue["severity"]) {
-  return (kind: DefinitionIssueKind, path: DefinitionIssue["path"], message: string): DefinitionIssue => ({
+  return (kind: DefinitionIssueKind, path: DefinitionIssue["path"], message: string, about: About = {}): DefinitionIssue => ({
     severity,
     kind,
     path,
     message,
+    ...about,
   });
 }
+
+function aboutTransition(t: TransitionDefinition, index: number): NonNullable<About["transition"]> {
+  return t.id === undefined ? { index, to: t.to } : { index, to: t.to, id: t.id };
+}
+
+// Where a list of conditions sits: its path, and what an issue in it is about.
+interface Site {
+  readonly path: DefinitionIssue["path"];
+  readonly about: About;
+}
+
+const transitionSite = (step: string, t: TransitionDefinition, i: number): Site => ({
+  path: ["steps", step, "next", i, "when"],
+  about: { step, transition: aboutTransition(t, i) },
+});
+const visibleSite = (step: string): Site => ({ path: ["steps", step, "visibleWhen"], about: { step } });
+const fieldSite = (step: string, field: string): Site => ({
+  path: ["steps", step, "fieldsVisibleWhen", field],
+  about: { step, field },
+});
+
+const conditionAt = (site: Site, c: ConditionDefinition, i: number, ...rest: string[]) => ({
+  path: [...site.path, i, ...rest],
+  about: { ...site.about, condition: c },
+});
+
 const error = issue("error");
 const warning = issue("warning");
 
@@ -210,38 +254,51 @@ function structuralIssues<FD>(definition: FlowDefinition<FD>, schemas: Schemas):
   }
 
   for (const [name, step] of Object.entries(definition.steps)) {
-    const at = ["steps", name];
-    const conditions = (list: readonly ConditionDefinition[] | undefined, path: DefinitionIssue["path"]) =>
-      list?.forEach((c, i) => issues.push(...conditionIssues(definition, schemas, name, c, [...path, i])));
+    const path = ["steps", name];
+    const conditions = (site: Site, list: readonly ConditionDefinition[] | undefined) =>
+      list?.forEach((c, i) => issues.push(...conditionIssues(definition, schemas, name, c, site, i)));
 
     if (typeof step.next === "string") {
       if (!has(definition.steps, step.next)) {
-        issues.push(error("unknown-target", [...at, "next"], `Step "${name}" transitions to unknown step "${step.next}"`));
+        issues.push(
+          error("unknown-target", [...path, "next"], `Step "${name}" transitions to unknown step "${step.next}"`, {
+            step: name,
+            transition: { index: 0, to: step.next },
+          }),
+        );
       }
     } else {
       step.next?.forEach((t, i) => {
         if (!has(definition.steps, t.to)) {
           issues.push(
-            error("unknown-target", [...at, "next", i, "to"], `Step "${name}" transitions to unknown step "${t.to}"`),
+            error("unknown-target", [...path, "next", i, "to"], `Step "${name}" transitions to unknown step "${t.to}"`, {
+              step: name,
+              transition: aboutTransition(t, i),
+            }),
           );
         }
-        conditions(t.when, [...at, "next", i, "when"]);
+        conditions(transitionSite(name, t, i), t.when);
       });
     }
 
-    conditions(step.visibleWhen, [...at, "visibleWhen"]);
+    conditions(visibleSite(name), step.visibleWhen);
 
     for (const [field, list] of Object.entries(step.fieldsVisibleWhen ?? {})) {
       if (!has(step.fields, field)) {
         issues.push(
           error(
             "unknown-field",
-            [...at, "fieldsVisibleWhen", field],
+            [...path, "fieldsVisibleWhen", field],
             `Visibility rule on step "${name}" refers to unknown field "${field}"`,
+            { step: name, field },
           ),
         );
       }
-      conditions(list, [...at, "fieldsVisibleWhen", field]);
+      conditions(fieldSite(name, field), list);
+    }
+
+    if (step.end && transitionsOf(step).length > 0) {
+      issues.push(error("end-with-next", [...path, "end"], `Step "${name}" ends the flow but has transitions`, { step: name }));
     }
   }
   return issues;
@@ -252,30 +309,39 @@ function conditionIssues<FD>(
   schemas: Schemas,
   step: string,
   c: ConditionDefinition,
-  path: DefinitionIssue["path"],
+  site: Site,
+  i: number,
 ): DefinitionIssue[] {
   const issues: DefinitionIssue[] = [];
+  const of = (part: string) => conditionAt(site, c, i, part);
   const target = definition.steps[c.step];
   if (!has(definition.steps, c.step)) {
-    issues.push(error("unknown-step", [...path, "step"], `Condition on step "${step}" refers to unknown step "${c.step}"`));
+    const { path, about } = of("step");
+    issues.push(error("unknown-step", path, `Condition on step "${step}" refers to unknown step "${c.step}"`, about));
   } else if (!has(target?.fields, c.field)) {
-    issues.push(
-      error("unknown-field", [...path, "field"], `Condition on step "${step}" refers to unknown field "${c.step}.${c.field}"`),
-    );
+    const { path, about } = of("field");
+    issues.push(error("unknown-field", path, `Condition on step "${step}" refers to unknown field "${c.step}.${c.field}"`, about));
   }
 
   if (!(operators as readonly string[]).includes(c.op)) {
+    const { path, about } = of("op");
     issues.push(
-      warning("unknown-operator", [...path, "op"], `Unknown operator "${c.op}" never matches; use one of ${operators.join(", ")}`),
+      warning("unknown-operator", path, `Unknown operator "${c.op}" never matches; use one of ${operators.join(", ")}`, {
+        ...about,
+        outcome: "never",
+      }),
     );
   } else if (comparing.has(c.op) && c.value === undefined) {
-    issues.push(warning("invalid-value", [...path, "value"], `Operator "${c.op}" needs a value to compare with`));
+    const { path, about } = of("value");
+    issues.push(warning("invalid-value", path, `Operator "${c.op}" needs a value to compare with`, about));
   } else if (numeric.has(c.op) && typeof expected(c, schemas) !== "number") {
+    const { path, about } = of("value");
     issues.push(
       warning(
         "invalid-value",
-        [...path, "value"],
+        path,
         `Operator "${c.op}" compares numbers, and ${JSON.stringify(c.value)} doesn't parse as one, so it never matches`,
+        { ...about, outcome: "never" },
       ),
     );
   }
@@ -298,7 +364,9 @@ function compileFields<FD>(
         if (compiled) schemas[step][field] = compiled;
       } catch (e) {
         const reason = e instanceof Error ? e.message : String(e);
-        issues.push(error("invalid-field", ["steps", step, "fields", field], `Field "${step}.${field}" is invalid: ${reason}`));
+        issues.push(
+          error("invalid-field", ["steps", step, "fields", field], `Field "${step}.${field}" is invalid: ${reason}`, { step, field }),
+        );
       }
     }
   }
@@ -309,16 +377,25 @@ function analysisIssues<FD>(definition: FlowDefinition<FD>, flow: Flow): Definit
   const deadSoFar = new Map<string, number>();
   return analyze(flow).map((d) => {
     const at = ["steps", d.step];
+    const about = { step: d.step };
     switch (d.kind) {
       case "unreachable":
-        return warning(d.kind, at, `Step "${d.step}" can't be reached from the start step "${definition.start}"`);
+        return warning(d.kind, at, `Step "${d.step}" can't be reached from the start step "${definition.start}"`, about);
       case "cannot-finish":
-        return warning(d.kind, at, `No route from step "${d.step}" reaches a step that ends the flow`);
+        return warning(d.kind, at, `No route from step "${d.step}" reaches a step that ends the flow`, about);
+      case "dead-end":
+        return warning(
+          d.kind,
+          at,
+          `Step "${d.step}" has no transitions and doesn't end the flow, so a user who gets there is stuck; add "next" or "end: true"`,
+          about,
+        );
       case "no-fallback":
         return warning(
           d.kind,
           [...at, "next"],
           `Every transition from step "${d.step}" has conditions, so a user who matches none gets stuck; add a last transition without "when"`,
+          about,
         );
       case "dead-transition": {
         // `analyze` lists every transition after the first unconditional one, in order.
@@ -330,6 +407,7 @@ function analysisIssues<FD>(definition: FlowDefinition<FD>, flow: Flow): Definit
           d.kind,
           [...at, "next", index],
           `Transition from step "${d.step}" to "${d.to}" comes after one without conditions, so it is never taken`,
+          { ...about, transition: aboutTransition(transitions[index]!, index) },
         );
       }
     }
@@ -344,15 +422,12 @@ function answerIssues<FD>(definition: FlowDefinition<FD>, schemas: Schemas): Def
   const issues: DefinitionIssue[] = [];
   for (const [name, step] of Object.entries(definition.steps)) {
     if (!graph.reachable.has(name)) continue;
-    const at = ["steps", name];
-    const check = (place: Place, list: readonly ConditionDefinition[] | undefined, path: DefinitionIssue["path"]) =>
-      list?.forEach((c, i) => issues.push(...answerIssuesOf(definition, schemas, graph, name, place, c, [...path, i])));
+    const check = (place: Place, site: Site, list: readonly ConditionDefinition[] | undefined) =>
+      list?.forEach((c, i) => issues.push(...answerIssuesOf(definition, schemas, graph, name, place, c, site, i)));
 
-    if (typeof step.next !== "string") step.next?.forEach((t, i) => check("transition", t.when, [...at, "next", i, "when"]));
-    check("visibleWhen", step.visibleWhen, [...at, "visibleWhen"]);
-    for (const [field, list] of Object.entries(step.fieldsVisibleWhen ?? {})) {
-      check("fieldsVisibleWhen", list, [...at, "fieldsVisibleWhen", field]);
-    }
+    if (typeof step.next !== "string") step.next?.forEach((t, i) => check("transition", transitionSite(name, t, i), t.when));
+    check("visibleWhen", visibleSite(name), step.visibleWhen);
+    for (const [field, list] of Object.entries(step.fieldsVisibleWhen ?? {})) check("fieldsVisibleWhen", fieldSite(name, field), list);
   }
   return issues;
 }
@@ -364,20 +439,23 @@ function answerIssuesOf<FD>(
   step: string,
   place: Place,
   c: ConditionDefinition,
-  path: DefinitionIssue["path"],
+  site: Site,
+  i: number,
 ): DefinitionIssue[] {
+  const { path, about } = conditionAt(site, c, i);
   const source = definition.steps[c.step];
   if (!source || !has(definition.steps, c.step) || !has(source.fields, c.field)) return [];
 
   const answer = `"${c.step}.${c.field}"`;
   const own = c.step === step && place !== "visibleWhen";
   if (!own && !graph.answeredBefore(c.step, step)) {
-    const outcome = matches(c, undefined) ? "always matches" : "never matches";
+    const outcome = matches(c, undefined) ? "always" : "never";
     return [
       warning(
         "never-answered",
         path,
-        `Step "${c.step}" is never answered before step "${step}", so ${answer} is always missing and ${c.op} ${outcome}`,
+        `Step "${c.step}" is never answered before step "${step}", so ${answer} is always missing and ${c.op} ${outcome} matches`,
+        { ...about, outcome },
       ),
     ];
   }
@@ -385,14 +463,19 @@ function answerIssuesOf<FD>(
   const issues: DefinitionIssue[] = [];
   const missing = whyMissing(source, graph, step, place, c, own);
   if (missing && matches(c, undefined)) {
-    issues.push(warning("maybe-unanswered", path, `${missing}, and ${c.op} matches a missing answer`));
+    issues.push(warning("maybe-unanswered", path, `${missing}, and ${c.op} matches a missing answer`, about));
   }
 
   const schema = schemas[c.step]?.[c.field];
   if (schema && (c.op === "equals" || c.op === "notEquals") && c.value !== undefined && !accepts(schema, c.value)) {
-    const outcome = c.op === "equals" ? "never matches" : "always matches";
+    const outcome = c.op === "equals" ? "never" : "always";
     issues.push(
-      warning("impossible-value", [...path, "value"], `${JSON.stringify(c.value)} is never an answer to ${answer}, so ${c.op} ${outcome}`),
+      warning(
+        "impossible-value",
+        [...path, "value"],
+        `${JSON.stringify(c.value)} is never an answer to ${answer}, so ${c.op} ${outcome} matches`,
+        { ...about, outcome },
+      ),
     );
   }
   return issues;

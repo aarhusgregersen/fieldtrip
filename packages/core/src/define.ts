@@ -63,6 +63,8 @@ export interface StepConfig<F, S extends FlowShape> {
     ? Readonly<Record<string, never>>
     : { readonly [K in ConditionalKeys<F>]: FieldVisibility<Context<FieldValues<F>>, Context<ValuesOf<S>>> };
   readonly validate?: StepValidator<Context<FieldValues<F>>, Context<ValuesOf<S>>, NoInfer<F>>;
+  // Once any step sets `end`, a step without transitions that doesn't is a dead end instead of a finish.
+  readonly end?: boolean;
   readonly next?:
     | NoInfer<keyof S & string>
     | readonly Transition<Context<FieldValues<F>>, Context<ValuesOf<S>>, NoInfer<keyof S & string>>[];
@@ -82,6 +84,7 @@ export interface Step {
   readonly visibleWhen?: ((all: any) => boolean) | undefined;
   readonly fieldsVisibleWhen: Readonly<Record<string, FieldVisibility>>;
   readonly validate?: StepValidator | undefined;
+  readonly end: boolean;
 }
 
 export interface StepParts {
@@ -90,6 +93,7 @@ export interface StepParts {
   readonly visibleWhen?: ((all: any) => boolean) | undefined;
   readonly fieldsVisibleWhen?: Readonly<Record<string, FieldVisibility>> | undefined;
   readonly validate?: StepValidator | undefined;
+  readonly end?: boolean | undefined;
 }
 
 export interface Flow<S extends FlowShape = FlowShape> {
@@ -114,6 +118,7 @@ export function defineFlow<const S extends FlowShape>(config: FlowConfig<S>): Fl
           visibleWhen: s.visibleWhen,
           fieldsVisibleWhen: s.fieldsVisibleWhen as Record<string, FieldVisibility> | undefined,
           validate: s.validate,
+          end: s.end,
         }),
       ];
     }),
@@ -130,6 +135,7 @@ export function compileStep(parts: StepParts): Step {
     visibleWhen: parts.visibleWhen,
     fieldsVisibleWhen: parts.fieldsVisibleWhen ?? {},
     validate: parts.validate,
+    end: parts.end ?? false,
   };
 }
 
@@ -139,6 +145,9 @@ export function validateFlow<FL extends AnyFlow>(flow: FL): FL {
     throw new FlowDefinitionError(`Start step "${flow.start}" does not exist`);
   }
   for (const [name, s] of Object.entries(flow.steps as Record<string, Step>)) {
+    if (s.end && s.transitions.length > 0) {
+      throw new FlowDefinitionError(`Step "${name}" ends the flow but has transitions`);
+    }
     for (const target of s.targets) {
       if (!names.includes(target)) {
         throw new FlowDefinitionError(`Step "${name}" transitions to unknown step "${target}"`);
@@ -150,6 +159,12 @@ export function validateFlow<FL extends AnyFlow>(flow: FL): FL {
 
 export function stepOf(flow: AnyFlow, name: string): Step {
   return (flow.steps as Record<string, Step>)[name]!;
+}
+
+export function endsFlow(flow: AnyFlow, name: string): boolean {
+  const step = stepOf(flow, name);
+  if (step.transitions.length > 0) return false;
+  return step.end || !Object.values(flow.steps as Record<string, Step>).some((s) => s.end);
 }
 
 export class FlowDefinitionError extends Error {
