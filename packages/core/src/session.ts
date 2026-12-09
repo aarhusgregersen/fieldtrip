@@ -1,4 +1,4 @@
-import { type AnyFlow, type FlowValues, type StepInputs, type StepName, stepOf } from "./define.js";
+import { type AnyFlow, endsFlow, type FlowValues, type StepInputs, type StepName, stepOf } from "./define.js";
 import type { StandardSchemaV1 } from "./standard-schema.js";
 
 export type StepRecords = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
@@ -152,6 +152,7 @@ function advance<FL extends AnyFlow>(flow: FL, state: FlowState<FL>, validation:
   const values = { ...pathValues(state), [state.current]: validation.values };
 
   if (step.transitions.length === 0) {
+    finish(flow, state.current);
     return { ok: true, state: { ...state, status: "complete", values } };
   }
 
@@ -230,7 +231,10 @@ export function enter(
   for (let name = target; ; ) {
     const step = stepOf(flow, name);
     if (step.visibleWhen?.(values) ?? true) return { step: name, status: "active" };
-    if (step.transitions.length === 0) return { step: name, status: "complete" };
+    if (step.transitions.length === 0) {
+      finish(flow, name);
+      return { step: name, status: "complete" };
+    }
     if (skipped.has(name)) throw new FlowStuckError(`Hidden steps form a loop at "${name}"`);
     skipped.add(name);
 
@@ -240,6 +244,10 @@ export function enter(
     }
     name = fallback.to;
   }
+}
+
+export function finish(flow: AnyFlow, name: string): void {
+  if (!endsFlow(flow, name)) throw new FlowStuckError(`Step "${name}" has no transitions and doesn't end the flow`);
 }
 
 export function back<FL extends AnyFlow>(_flow: FL, state: FlowState<FL>): FlowState<FL> {

@@ -86,6 +86,8 @@ describe("checkDefinition", () => {
         kind: "invalid-field",
         path: ["steps", "a", "fields", "pick"],
         message: 'Field "a.pick" is invalid: a choice needs options',
+        step: "a",
+        field: "pick",
       },
     ]);
   });
@@ -154,6 +156,10 @@ describe("definitionJsonSchema", () => {
 
   it("accepts a sound definition", () => {
     expect(validate(valid)).toBe(true);
+  });
+
+  it("accepts end steps and transition ids", () => {
+    expect(validate({ start: "a", steps: { a: { next: [{ id: "r1", to: "b" }] }, b: { end: true } } })).toBe(true);
   });
 
   it("rejects malformed shapes", () => {
@@ -275,5 +281,91 @@ describe("checkDefinition on conditions", () => {
     expect(kinds(at("equals", "size", "5"))).toEqual([]);
     expect(kinds(at("equals", "size", 5))).toEqual([]);
     expect(checkDefinition(at("equals", "kind", "compnay"))).toEqual([]);
+  });
+});
+
+describe("checkDefinition with end steps", () => {
+  const definition = (extra: Partial<Record<"a" | "b" | "c", object>> = {}): FlowDefinition<FieldDef> => ({
+    start: "a",
+    steps: {
+      a: {
+        fields: { x: { type: "text" } },
+        next: [{ to: "b", when: [{ step: "a", field: "x", op: "isEmpty" }] }, { to: "c" }],
+        ...extra.a,
+      },
+      b: { ...extra.b },
+      c: { end: true, ...extra.c },
+    },
+  });
+
+  it("reports a step without transitions as a dead end once any step declares end", () => {
+    expect(checkDefinition(definition()).map(({ kind, path, step }) => ({ kind, path, step }))).toEqual([
+      { kind: "dead-end", path: ["steps", "b"], step: "b" },
+    ]);
+  });
+
+  it("counts only end steps as finishes", () => {
+    const issues = checkDefinition(definition({ a: { next: "b" } }));
+    expect(issues.map(({ kind, step }) => ({ kind, step }))).toEqual([
+      { kind: "cannot-finish", step: "a" },
+      { kind: "dead-end", step: "b" },
+      { kind: "unreachable", step: "c" },
+    ]);
+  });
+
+  it("keeps treating every step without transitions as an end when no step declares it", () => {
+    expect(checkDefinition(definition({ c: { end: undefined } }))).toEqual([]);
+  });
+
+  it("rejects an end step that has transitions", () => {
+    const broken = definition({ c: { next: "b" } });
+    expect(checkDefinition(broken)).toContainEqual(
+      expect.objectContaining({ severity: "error", kind: "end-with-next", path: ["steps", "c", "end"], step: "c" }),
+    );
+    expect(() => fromDefinition(broken, { schema })).toThrow(FlowDefinitionError);
+  });
+});
+
+describe("checkDefinition issue details", () => {
+  it("says which step, transition, field and condition an issue is about", () => {
+    const definition: FlowDefinition<FieldDef> = {
+      start: "a",
+      steps: {
+        a: {
+          fields: { x: { type: "choice", options: ["yes", "no"] }, y: { type: "text" } },
+          fieldsVisibleWhen: { y: [{ step: "b", field: "z", op: "isEmpty" }] },
+          next: [
+            { id: "rule-1", to: "b", when: [{ step: "a", field: "x", op: "equals", value: "maybe" }] },
+            { to: "b" },
+            { id: "rule-3", to: "b" },
+          ],
+        },
+        b: { fields: { z: { type: "text" } } },
+      },
+    };
+
+    const details = checkDefinition(definition, { schema }).map(({ severity, path, message, ...rest }) => rest);
+    expect(details).toEqual([
+      { kind: "dead-transition", step: "a", transition: { index: 2, to: "b", id: "rule-3" } },
+      {
+        kind: "impossible-value",
+        step: "a",
+        transition: { index: 0, to: "b", id: "rule-1" },
+        condition: { step: "a", field: "x", op: "equals", value: "maybe" },
+        outcome: "never",
+      },
+      {
+        kind: "never-answered",
+        step: "a",
+        field: "y",
+        condition: { step: "b", field: "z", op: "isEmpty" },
+        outcome: "always",
+      },
+    ]);
+  });
+
+  it("names the transition of an unknown target", () => {
+    const issues = checkDefinition({ start: "a", steps: { a: { next: "nope" } } });
+    expect(issues).toEqual([expect.objectContaining({ step: "a", transition: { index: 0, to: "nope" } })]);
   });
 });

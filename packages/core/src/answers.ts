@@ -3,6 +3,7 @@ import { type Answers, checkAnswers } from "./run.js";
 import {
   enter,
   type FieldIssues,
+  finish,
   FlowAsyncError,
   type FlowState,
   FlowStateError,
@@ -97,7 +98,10 @@ function decide<FL extends AnyFlow>(flow: FL, input: AdvanceInput<FL>, lookup: L
     status,
     values: values as FlowValues<FL>,
   });
-  if (step.transitions.length === 0) return done(input.from, "complete");
+  if (step.transitions.length === 0) {
+    finish(flow, input.from);
+    return done(input.from, "complete");
+  }
 
   const transition = step.transitions.find((t) => t.when?.(own.values, values) ?? true);
   if (!transition) throw new FlowStuckError(`No transition from "${input.from}" matched the answers`);

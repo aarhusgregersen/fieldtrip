@@ -168,6 +168,8 @@ analyze(flow);
 //  { kind: "cannot-finish", step: "c" }]       // no route to a terminal step
 ```
 
+By default every step without `next` ends the flow. When only some of them should (a receipt page, not a page someone forgot to connect), mark those with `end: true`. Once any step does, a step with neither `next` nor `end` is a `dead-end` in the analysis, `cannot-finish` only counts `end` steps, and submitting a dead end throws `FlowStuckError` instead of completing. A step can't have both `end` and `next`.
+
 Analysis is structural: conditions are opaque, so every conditional edge is assumed takeable. That includes edges out of a step whose `visibleWhen` is always false. If a flow factory hides a step to lock a branch, point its transitions only at the branch it locks, so the other branch shows up as `unreachable`.
 
 ## Flows defined at runtime
@@ -227,6 +229,16 @@ checkDefinition(definition);
 //  { severity: "warning", kind: "no-fallback", path: ["steps", "vat", "next"], message: "..." }]
 ```
 
+Besides `path` and an English `message`, each issue says what it is about, so a builder can word it for its own users without parsing the path:
+
+| Field | Set when |
+|---|---|
+| `step` | the issue is on a step |
+| `transition` | `{ index, to, id }`: it is on a transition, or on a condition in one. `id` is the transition's own `id`, if you gave it one, to find your rule after reordering `next` |
+| `field` | it is on a field definition or a `fieldsVisibleWhen` rule |
+| `condition` | it is on a condition, as written in the definition. The field the condition reads is `condition.field` |
+| `outcome` | `"always"` or `"never"`: a condition that matches regardless of the answer (`never-answered`, `impossible-value`, unparseable `greaterThan`/`lessThan` values, unknown operators) |
+
 - **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
 - **Warnings** compile but probably don't do what was meant: the analysis above, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
 - The analysis is skipped while the start step or a transition target doesn't exist.
@@ -282,4 +294,4 @@ If one app ends up loading both builds (say ESM in one place, CommonJS in anothe
 
 ## Status
 
-v0.4. Not yet: flow versioning/migration of in-flight state, live validation (`validateOn`), and using what `checkDefinition` knows about conditions to drop never-matching transitions from `analyze`.
+v0.5. Not yet: flow versioning/migration of in-flight state, live validation (`validateOn`), and using what `checkDefinition` knows about conditions to drop never-matching transitions from `analyze`.
