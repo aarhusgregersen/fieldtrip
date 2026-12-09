@@ -24,22 +24,38 @@ export function terminals<FL extends AnyFlow>(flow: FL): StepName<FL>[] {
 }
 
 // Structural: conditions are opaque functions, so every conditional edge is assumed takeable.
+// Only routes that end the flow count, and the search never enters a branch that can't reach an end
+// without revisiting a step, so its work is bounded by `limit` rather than by every possible route.
 export function paths<FL extends AnyFlow>(flow: FL, { limit = 1000 } = {}): StepName<FL>[][] {
   const found: StepName<FL>[][] = [];
-  const walk = (current: StepName<FL>, trail: StepName<FL>[]) => {
+  const walk = (route: StepName<FL>[]) => {
     if (found.length >= limit) return;
-    const route = [...trail, current];
-    const step = stepOf(flow, current);
-    if (step.transitions.length === 0) {
+    const current = route.at(-1)!;
+    if (endsFlow(flow, current)) {
       found.push(route);
       return;
     }
-    for (const to of step.targets) {
-      if (!route.includes(to)) walk(to, route);
+    for (const to of stepOf(flow, current).targets as StepName<FL>[]) {
+      if (!route.includes(to) && canEnd(flow, to, route)) walk([...route, to]);
     }
   };
-  walk(flow.start, []);
+  if (canEnd(flow, flow.start, [])) walk([flow.start]);
   return found;
+}
+
+function canEnd(flow: AnyFlow, from: string, visited: readonly string[]): boolean {
+  const seen = new Set([...visited, from]);
+  const queue = [from];
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    if (endsFlow(flow, name)) return true;
+    for (const to of stepOf(flow, name).targets) {
+      if (!seen.has(to)) {
+        seen.add(to);
+        queue.push(to);
+      }
+    }
+  }
+  return false;
 }
 
 export function analyze<FL extends AnyFlow>(flow: FL): Diagnostic<FL>[] {

@@ -1,0 +1,82 @@
+---
+title: Saving answers on a server
+description: Store answers per step on a server and route without the client's state.
+---
+
+The simplest setup keeps the whole state on the client and sends the result at the end. Some apps instead save each page to a server as the user submits it. That gives the server two problems the client doesn't have:
+
+1. It must forget answers to fields that got hidden.
+2. It must decide where the user goes next without knowing the path they took.
+
+The examples use the [onboarding flow](/fieldtrip/guides/running/#the-example-flow) from Running a flow.
+
+## What to save for a step
+
+`stepAnswers(flow, state, step?)` is what to store for a step (the current one by default):
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+import { setInputs, start } from "@fieldtripjs/core";
+let state = setInputs(onboarding, start(onboarding), { name: "Acme", employees: "5" });
+// ---cut---
+import { pathInputs, stepAnswers } from "@fieldtripjs/core";
+
+stepAnswers(onboarding, state);
+// { set: { name: "Acme", employees: "5" }, cleared: [] }
+
+pathInputs(onboarding, state);
+// { company: { name: "Acme", employees: "5" }, … } — visible inputs per step on the path
+```
+
+- `set` is the inputs of the step's visible fields.
+- `cleared` is the hidden fields that still hold a value. Their inputs stay in `state`, so they come back if the field is shown again, but the server should clear them or it keeps routing on a stale answer.
+
+## Deciding where a step leads
+
+`advance(flow, { from, answers })` decides where a step leads, given the answers stored per step:
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { advance } from "@fieldtripjs/core";
+
+const outcome = await advance(onboarding, {
+  from: "company",
+  answers: { company: { name: "Acme", employees: "50" } },
+});
+if (outcome.ok) outcome.step;
+//                      ^?
+```
+
+- `from` is validated like `next` does, and its transitions are evaluated the same way.
+- Every other answered step counts as known, parsed by its schemas with hidden fields left out. There's no route to replay, so unanswered optional steps and cycles don't matter, unlike [`run`](/fieldtrip/guides/testing/).
+- Answers from an abandoned branch count too: clear them (that's what `cleared` is for) or leave them out.
+- `advance` doesn't check a step's `visibleWhen`. If an answered step becomes hidden because an earlier answer changed, its answers still count: clear them too. `cleared` only covers hidden fields.
+- It returns `{ ok: true, step, status, values, dropped }` or `{ ok: false, issues }`. `advanceSync` is the synchronous version.
+
+## Answers that don't parse
+
+Stored answers come from browsers, imports and older versions of a flow, so some of them won't parse, e.g. `"12,5"` for a number or `"on"` for a boolean.
+
+On any step other than `from`, such an answer counts as unanswered, and the step's other answers still count. The same goes for fields the step's `validate` rejects; `validate` only runs once all the step's visible fields parse.
+
+An invalid answer to `from` returns `{ ok: false, issues }`, the way `next` would. A server that can't send the user back to fix it can pass `invalid: "unanswered"` to leave it out too and route on the rest:
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { advanceSync } from "@fieldtripjs/core";
+
+const outcome = advanceSync(onboarding, {
+  from: "company",
+  answers: { company: { name: "Acme", employees: "12,5" } },
+  invalid: "unanswered",
+});
+// { ok: true, step: "useCase", values: { company: { name: "Acme" } },
+//   dropped: [{ step: "company", field: "employees", issues: ["Invalid input: expected number, received NaN"] }], … }
+if (outcome.ok) outcome.dropped;
+//                      ^?
+```
+
+- `dropped` lists every stored answer that was left out, on any step, so the server can log it. Fields that were never answered aren't in it.
+- Conditions see a dropped field as missing, even when its schema requires it: in the example, `v.employees > 20` compares `undefined` and the flow goes to `useCase`.

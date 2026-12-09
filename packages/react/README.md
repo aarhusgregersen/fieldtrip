@@ -6,4 +6,4 @@ Headless React bindings for [@fieldtripjs/core](https://www.npmjs.com/package/@f
 pnpm add @fieldtripjs/core @fieldtripjs/react
 ```
 
-See the [main README](https://github.com/aarhusgregersen/fieldtrip#readme) for docs.
+**[Documentation](https://aarhusgregersen.github.io/fieldtrip/guides/react/)**

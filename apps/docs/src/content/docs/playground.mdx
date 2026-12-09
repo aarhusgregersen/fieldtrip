@@ -1,0 +1,14 @@
+---
+title: Playground
+description: Edit a flow definition and watch fieldtrip draw it and check it, right in your browser.
+template: splash
+tableOfContents: false
+---
+
+import Playground from "../../components/playground/Playground.tsx";
+
+Edit a definition in the [`fromDefinition`](/fieldtrip/runtime/definitions/) format: the same JSON a form builder stores or an LLM writes. The graph and [`checkDefinition`](/fieldtrip/runtime/checking/) update as you type. Click a problem, a step or a route to see where it is. Everything runs in your browser, and the link carries your flow.
+
+<Playground client:only="react">
+  <p slot="fallback">Loading the playground…</p>
+</Playground>

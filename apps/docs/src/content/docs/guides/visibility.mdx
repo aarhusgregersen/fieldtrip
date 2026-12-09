@@ -1,0 +1,51 @@
+---
+title: Hidden fields and steps
+description: Show fields and steps only when earlier answers call for them.
+---
+
+Some questions only make sense for some users. Instead of branching to a near-copy of a step, hide what doesn't apply.
+
+```ts twoslash
+import { z } from "zod";
+import { conditional, defineFlow } from "@fieldtripjs/core";
+
+const flow = defineFlow({
+  start: "business",
+  steps: {
+    business: { fields: { isCompany: z.boolean() }, next: "contact" },
+    contact: {
+      fields: {
+        method: z.enum(["email", "phone"]),
+        phone: conditional(z.string().min(8)),
+      },
+      fieldsVisibleWhen: { phone: (v) => v.method === "phone" },
+      next: "company",
+    },
+    company: {
+      visibleWhen: (all) => all.business?.isCompany === true,
+      fields: { cvr: z.string().length(8) },
+      next: "done",
+    },
+    done: {},
+  },
+});
+```
+
+## Hidden fields
+
+- Wrap the schema in `conditional()` and give a rule in `fieldsVisibleWhen`. A rule for a field that isn't `conditional()` is a type error.
+- The field's value is typed `string | undefined` everywhere, because it may have been hidden.
+- A hidden field isn't validated and isn't part of the result, so "required" means "required *when visible*".
+- Its input is kept, so if the field is shown again, what the user typed comes back.
+- Visibility reacts while the user types: the rule sees the step's values as far as they currently parse. Use `visibleFields(flow, state)` (or `visibleFields` from [`useFlow`](/fieldtrip/guides/react/)) to decide what to render.
+
+## Hidden steps
+
+- `visibleWhen` on a step decides whether the user sees it at all. It gets `all`, the values from earlier steps.
+- A hidden step is skipped by following its **unconditional** transition. Give a step with `visibleWhen` a plain `next: "..."` or a fallback transition.
+- A hidden step with no unconditional transition makes `next` throw `FlowStuckError`. A hidden terminal step completes the flow as soon as it is reached, since the user never sees it to submit it.
+- A skipped step never enters the history, so `back()` skips it too.
+
+:::note
+[Analysis](/fieldtrip/guides/analysis/) treats `visibleWhen` as opaque: a step whose rule is always false still counts as reachable.
+:::

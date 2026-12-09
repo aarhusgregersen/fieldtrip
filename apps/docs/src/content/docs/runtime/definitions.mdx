@@ -1,0 +1,108 @@
+---
+title: Flows from JSON
+description: Build flows from data with fromDefinition, for form builders, CMSs and LLM-generated flows.
+---
+
+When end users build flows — in a form builder, a CMS — the definition lives in a database, and conditions must be data rather than functions. `fromDefinition` compiles such a definition into the same `Flow` as `defineFlow`, so [running](/fieldtrip/guides/running/), [testing](/fieldtrip/guides/testing/), [React](/fieldtrip/guides/react/) and [analysis](/fieldtrip/guides/analysis/) work unchanged.
+
+```ts twoslash
+import { fromDefinition } from "@fieldtripjs/core";
+
+const flow = fromDefinition({
+  start: "customer",
+  steps: {
+    customer: {
+      fields: { kind: { kind: "choice", options: ["person", "company"], required: true } },
+      next: [
+        { to: "vat", when: [{ step: "customer", field: "kind", op: "equals", value: "company" }] },
+        { to: "done" },
+      ],
+    },
+    vat: { fields: { cvr: { kind: "text", required: true } }, next: "done" },
+    done: {},
+  },
+});
+```
+
+The trade-off: a flow from JSON isn't typed by its steps and fields, because they are only known at runtime. Use `defineFlow` for flows you write in code.
+
+To type a definition you store or build, use `FlowDefinition<BuiltInField>`. The type parameter is the field description: `BuiltInField` for the built-in kinds, or your own type when you [map fields yourself](#your-own-field-types).
+
+```ts twoslash
+import type { BuiltInField, FlowDefinition } from "@fieldtripjs/core";
+
+const definition: FlowDefinition<BuiltInField> = {
+  start: "applicant",
+  steps: {
+    applicant: { fields: { age: { kind: "number", required: true } }, next: "done" },
+    done: { end: true },
+  },
+};
+```
+
+Steps take `end: true` like in code, see [end steps](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps). A transition can have an `id`, which comes back in [issues](/fieldtrip/runtime/checking/#what-an-issue-is-about) so a builder UI can find its rule after the list is reordered.
+
+## Field kinds
+
+With built-in field kinds, a definition is self-contained: the browser and the server run the same JSON and decode answers identically, with no schema code to keep in sync between them.
+
+| Kind | Accepts | Blank means |
+|---|---|---|
+| `text` | a string (trimmed), or a number/boolean as text | unanswered |
+| `number` | a number or numeric string (`"18"`) | unanswered |
+| `boolean` | `true`/`"true"`, `false`/`"false"` | `false` |
+| `choice` | one of `options` | unanswered |
+| `multi` | any of `options`, as a list or a single value | `[]` |
+
+Answers arrive typed from a UI and as strings from a database or form post, so every kind accepts both. `required: true` rejects an unanswered field (for `boolean`: it must be `true`).
+
+### Your own field types
+
+Pass a `schema` callback to map fields to schemas yourself. It maps every field, so delegate the built-in ones to `builtInSchema`:
+
+```ts twoslash
+import type { FlowDefinition } from "@fieldtripjs/core";
+declare const definition: FlowDefinition<{ kind: string }>;
+// ---cut---
+import { z } from "zod";
+import { builtInSchema, fromDefinition, type BuiltInField } from "@fieldtripjs/core";
+
+const signatureSchema = z.string().startsWith("data:image/png");
+
+const flow = fromDefinition(definition, {
+  schema: (field) => (field.kind === "signature" ? signatureSchema : builtInSchema(field as BuiltInField)),
+});
+```
+
+## Conditions
+
+A condition is `{ step, field, op, value? }`.
+
+- Conditions in one transition are ANDed. For OR, add separate transitions to the same target.
+- Operators: `equals`, `notEquals`, `contains`, `greaterThan`, `lessThan`, `isChecked`, `isNotChecked`, `isEmpty`, `isNotEmpty`.
+- A condition compares against the **parsed** answer, so its `value` is parsed by the same field schema: `greaterThan "18"` on a `number` field compares with `18`. That is what a builder UI, or a database storing everything as text, means. This applies to `equals`, `notEquals`, `greaterThan` and `lessThan`. A value the schema rejects (or an async schema) is compared as written. `contains` is always compared as written, since it's one item or substring rather than a whole answer.
+
+## Visibility
+
+Definitions support [visibility rules](/fieldtrip/guides/visibility/) as lists of conditions:
+
+```json
+{
+  "visibleWhen": [{ "step": "business", "field": "isCompany", "op": "isChecked" }],
+  "fieldsVisibleWhen": { "phone": [{ "step": "contact", "field": "method", "op": "equals", "value": "phone" }] }
+}
+```
+
+## What JSON can't express
+
+Conditions as data are less flexible than functions:
+
+| In code | In JSON | Workaround |
+|---|---|---|
+| Any logic in `when` | Conditions ANDed | OR: separate transitions to the same target |
+| Any logic in `visibleWhen` | Conditions ANDed, no OR | Branch instead: transitions to the step for each case, and a fallback past it |
+| `validate` across fields and steps | Not supported | A field's own schema via the [`schema`](#your-own-field-types) option, or a step that routes back when a combination isn't allowed |
+
+## Errors
+
+`fromDefinition` throws `FlowDefinitionError` on the first problem. To collect all of them — for a builder UI showing errors next to their cause — use [`checkDefinition`](/fieldtrip/runtime/checking/).

@@ -1,15 +1,77 @@
 ---
 title: fieldtrip
-description: State machines for human input.
+description: State machines for human input. Typed, testable, analyzable multi-step flows for TypeScript.
 template: splash
 hero:
-  tagline: Define multi-step flows — onboarding, applications, eligibility checks — as typed, testable, analyzable data instead of if (step === ...) scattered across components.
+  tagline: Multi-step flows — onboarding, applications, eligibility checks — as typed, testable, analyzable data instead of if (step === ...) scattered across components.
   actions:
     - text: Get started
       link: getting-started/
       icon: right-arrow
+    - text: Try the playground
+      link: playground/
+      icon: rocket
+      variant: secondary
     - text: GitHub
       link: https://github.com/aarhusgregersen/fieldtrip
       icon: external
       variant: minimal
 ---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+## The problem
+
+Every multi-step wizard starts as a few `if` statements and ends as business logic tangled into UI, routing and state:
+
+```tsx
+if (state.companySize > 10 && state.country !== "US" && state.hasCRM && state.crm !== "salesforce") {
+  return <IntegrationStep />;
+}
+```
+
+Nobody can answer "which paths exist?", "can this step ever be reached?" or "why did this user end up here?" without reading every component.
+
+## The idea
+
+```ts twoslash
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+
+const checkout = defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+    customer: {
+      fields: { kind: z.enum(["person", "company"]) },
+      next: [
+        { to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" },
+        { to: "done" },
+      ],
+    },
+    vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+    done: {},
+  },
+});
+```
+
+<CardGrid>
+  <Card title="Typed end to end" icon="seti:typescript">
+    Conditions are typed from your schemas. A misspelled step, field or value is a compile error.
+  </Card>
+  <Card title="Testable without a browser" icon="approve-check">
+    Run every branch of your business logic as a plain unit test. [Testing →](/fieldtrip/guides/testing/)
+  </Card>
+  <Card title="Analyzable" icon="magnifier">
+    List every path, find unreachable steps and dead ends before users do. [Analysis →](/fieldtrip/guides/analysis/)
+  </Card>
+  <Card title="Headless and portable" icon="puzzle">
+    State is plain JSON. Bring your own UI, validator (any Standard Schema) and storage. Core has zero dependencies.
+  </Card>
+  <Card title="Back means back" icon="left-arrow">
+    Going back follows the branch the user actually took, and answers from abandoned branches never leak into the result.
+  </Card>
+  <Card title="Flows from JSON" icon="document">
+    Build flows in a form builder or with an LLM, and check them with precise, located issues. [Flows from JSON →](/fieldtrip/runtime/definitions/)
+  </Card>
+</CardGrid>

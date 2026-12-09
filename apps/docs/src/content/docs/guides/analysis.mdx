@@ -1,0 +1,65 @@
+---
+title: Analysis
+description: List every path through a flow and find unreachable steps and dead ends without running it.
+---
+
+Because transition targets are data, fieldtrip can answer questions about a flow without running it.
+
+The examples use the [onboarding flow](/fieldtrip/guides/running/#the-example-flow) from Running a flow.
+
+## Every path
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { paths } from "@fieldtripjs/core";
+
+paths(onboarding);
+// [["company", "sales", "done"],
+//  ["company", "useCase", "shopify", "invite", "done"],
+//  ["company", "useCase", "invite", "done"]]
+```
+
+`paths` follows transitions only, so a step hidden by `visibleWhen` still appears on every path through it: the route that skips it isn't listed separately. Use it to check test coverage (plus one test per hidden step), to size a progress bar by the longest route, or to review a flow with someone who doesn't read code. Only routes that end the flow are listed: once a flow marks its [end steps](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps), a route into a dead end isn't one. `paths` stops after 1000 paths by default; pass `{ limit }` to change that.
+
+## Problems
+
+```ts twoslash
+import { z } from "zod";
+import { analyze, defineFlow } from "@fieldtripjs/core";
+
+const flow = defineFlow({
+  start: "a",
+  steps: {
+    a: { fields: { n: z.number() }, next: [{ to: "b", when: (v) => v.n > 1 }] },
+    b: { next: [{ to: "done" }, { to: "c" }] },
+    c: { next: "c" },
+    orphan: { next: "done" },
+    done: {},
+  },
+});
+
+analyze(flow);
+// [{ kind: "no-fallback", step: "a" },
+//  { kind: "dead-transition", step: "b", to: "c" },
+//  { kind: "cannot-finish", step: "c" },
+//  { kind: "unreachable", step: "orphan" }]
+```
+
+| Kind | Meaning |
+|---|---|
+| `unreachable` | No route from the start step leads here. |
+| `no-fallback` | Every transition is conditional, so a user can get stuck (`FlowStuckError`). |
+| `dead-transition` | Listed after an unconditional transition, so it is never taken. |
+| `cannot-finish` | No route from here reaches a terminal step. Once any step has `end: true`, only `end` steps count as terminal. |
+| `dead-end` | A step with no `next` that isn't marked `end: true`, in a flow where other steps are. See [end steps](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps). |
+
+Run `analyze` in a unit test to stop these from shipping.
+
+## Limits
+
+Analysis is structural: conditions are opaque functions, so every conditional edge is assumed takeable. That includes edges out of a step whose `visibleWhen` is always false. If a flow factory hides a step to lock a branch, point its transitions only at the branch it locks, so the other branch shows up as `unreachable`.
+
+For flows built from JSON, conditions are data too, and [`checkDefinition`](/fieldtrip/runtime/checking/) goes further: it checks conditions against the routes that lead to them.
+
+`edges(flow)` and `terminals(flow)` give you the raw graph, e.g. to draw it.

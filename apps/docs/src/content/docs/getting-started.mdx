@@ -1,21 +1,45 @@
 ---
 title: Getting started
-description: Install fieldtrip and run your first flow.
+description: Install fieldtrip, define a flow, run it and test it — in a fresh TypeScript project.
 ---
 
-```sh
-pnpm add @fieldtripjs/core zod
-```
+import { Tabs, TabItem } from "@astrojs/starlight/components";
 
-Fields are any [Standard Schema](https://standardschema.dev), so Zod, Valibot and ArkType all work. Core itself has no dependencies.
+This page takes you from an empty folder to a tested, branching flow. You need Node 20 or newer and TypeScript 5.5 or newer.
+
+## Install
+
+<Tabs syncKey="pkg">
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @fieldtripjs/core zod
+    ```
+  </TabItem>
+  <TabItem label="npm">
+    ```sh
+    npm install @fieldtripjs/core zod
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @fieldtripjs/core zod
+    ```
+  </TabItem>
+</Tabs>
+
+Zod is only used here for the field schemas. Any [Standard Schema](https://standardschema.dev) library works, and core has no dependencies of its own.
+
+Turn on `strict` in your `tsconfig.json`. fieldtrip's types rely on it.
 
 ## Define a flow
 
-```ts twoslash
+A checkout that asks for a VAT number only from Danish companies:
+
+```ts twoslash title="checkout.ts"
 import { z } from "zod";
 import { defineFlow } from "@fieldtripjs/core";
 
-const checkout = defineFlow({
+export const checkout = defineFlow({
   start: "country",
   steps: {
     country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
@@ -33,9 +57,11 @@ const checkout = defineFlow({
 });
 ```
 
-Hover `all` above: every step is optional, because only steps on the path the user took have values.
+- `next` is either a step name or a list of transitions. The first transition whose `when` is true wins; one without `when` is the fallback.
+- `v` is the current step's values. `all` is every step's values — each optional, because only steps the user actually visited have them. Hover `all` above to see.
+- `done` has no `next`, so it is a terminal step: a last page, such as a summary. Submitting it with `next()` completes the flow.
 
-Typos are compile errors:
+Typos are compile errors, both in conditions and in targets:
 
 ```ts twoslash
 // @errors: 2820
@@ -50,3 +76,99 @@ defineFlow({
   },
 });
 ```
+
+## Run it
+
+State is a plain object. Every function takes the flow and a state and returns a new state.
+
+```ts twoslash title="main.ts"
+// @filename: checkout.ts
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+export const checkout = defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+    customer: {
+      fields: { kind: z.enum(["person", "company"]) },
+      next: [{ to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" }, { to: "done" }],
+    },
+    vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+    done: {},
+  },
+});
+// @filename: main.ts
+// ---cut---
+import { start, setInputs, next, result } from "@fieldtripjs/core";
+import { checkout } from "./checkout";
+
+let state = start(checkout);
+state = setInputs(checkout, state, { code: "DK" });
+
+const outcome = await next(checkout, state);
+if (!outcome.ok) {
+  console.log(outcome.issues); // { code: ["..."] } — the state didn't move
+} else {
+  state = outcome.state;
+  console.log(state.current); // "customer"
+}
+
+state = setInputs(checkout, state, { kind: "company" });
+const second = await next(checkout, state);
+if (second.ok) state = second.state;
+
+console.log(state.current); // "vat"
+console.log(result(checkout, state));
+//          ^?
+```
+
+`next` validates the current step and only then moves on. If validation fails it returns the issues per field and leaves the state where it was.
+
+## Test it without a browser
+
+`run` plays a whole set of answers through the flow, so you can test every branch of your business logic as a plain unit test:
+
+```ts twoslash title="checkout.test.ts"
+// @filename: checkout.ts
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+export const checkout = defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+    customer: {
+      fields: { kind: z.enum(["person", "company"]) },
+      next: [{ to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" }, { to: "done" }],
+    },
+    vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+    done: {},
+  },
+});
+// @filename: checkout.test.ts
+// ---cut---
+import { run } from "@fieldtripjs/core";
+import { expect, test } from "vitest";
+import { checkout } from "./checkout";
+
+test("Danish companies are asked for a VAT number", async () => {
+  const outcome = await run(checkout, {
+    country: { code: "DK" },
+    customer: { kind: "company" },
+    vat: { cvr: "12345678" },
+  });
+  expect(outcome.path).toEqual(["country", "customer", "vat", "done"]);
+  expect(outcome.status).toEqual("complete");
+});
+
+test("Swedish companies skip it", async () => {
+  const outcome = await run(checkout, { country: { code: "SE" }, customer: { kind: "company" } });
+  expect(outcome.path).toEqual(["country", "customer", "done"]);
+});
+```
+
+## Next steps
+
+- [Core concepts](/fieldtrip/concepts/) — state, inputs vs. values, path vs. forecast.
+- [React](/fieldtrip/guides/react/) — render the flow with your own components.
+- [Analysis](/fieldtrip/guides/analysis/) — list every path and find dead ends before users do.
+- [Example project](https://github.com/aarhusgregersen/fieldtrip/tree/main/examples/react-onboarding) — a small React app with tests, [open it in StackBlitz](https://stackblitz.com/github/aarhusgregersen/fieldtrip/tree/main/examples/react-onboarding).
