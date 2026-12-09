@@ -54,6 +54,17 @@ describe("graphOf", () => {
   });
 });
 
+describe("end steps", () => {
+  it("counts only end steps as finishing once a flow declares one", () => {
+    const graph = graphOf({ start: "a", steps: { a: { next: [{ to: "b" }, { to: "c" }] }, b: {}, c: { end: true } } });
+    expect(graph.nodes.map((n) => [n.id, n.terminal])).toEqual([
+      ["a", false],
+      ["b", false],
+      ["c", true],
+    ]);
+  });
+});
+
 describe("conditionLabel", () => {
   const label = (c: Omit<ConditionDefinition, "step">, from = "s") => conditionLabel({ step: "s", ...c }, from);
 
@@ -71,6 +82,8 @@ describe("conditionLabel", () => {
     [{ field: "tags", op: "equals", value: ["a", "b"] }, 'tags = ["a","b"]'],
     [{ field: "x", op: "equals" }, "x = ?"],
     [{ field: "x", op: "matches" as "equals", value: "y" }, "x matches y"],
+    [{ field: "x", op: "constructor" as "equals", value: "y" }, "x constructor y"],
+    [{ field: "x", op: "toString" as "equals" }, "x toString ?"],
     [{ field: "note", op: "equals", value: "a very long value that keeps going" }, "note = a very long value that …"],
   ] as const)("%j reads as %s", (condition, expected) => {
     expect(label(condition)).toBe(expected);

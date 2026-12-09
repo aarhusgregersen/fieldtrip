@@ -27,11 +27,12 @@ export const edgeId = (from: string, index: number) => `${from}#${index}`;
 
 export function graphOf(definition: Definition): FlowGraph {
   const steps = Object.entries(definition.steps);
+  const endsDeclared = steps.some(([, step]) => step.end === true);
   const nodes: StepNode[] = steps.map(([id, step]) => ({
     id,
     fields: Object.keys(step.fields ?? {}),
     start: id === definition.start,
-    terminal: transitionsOf(step).length === 0,
+    terminal: transitionsOf(step).length === 0 && (step.end === true || !endsDeclared),
     hideable: (step.visibleWhen?.length ?? 0) > 0,
     missing: false,
   }));
@@ -59,28 +60,28 @@ export function graphOf(definition: Definition): FlowGraph {
   return { nodes, edges };
 }
 
-const symbols: Readonly<Record<string, string>> = {
-  equals: "=",
-  notEquals: "≠",
-  greaterThan: ">",
-  lessThan: "<",
-  contains: "contains",
-};
+const symbols: ReadonlyMap<string, string> = new Map([
+  ["equals", "="],
+  ["notEquals", "≠"],
+  ["greaterThan", ">"],
+  ["lessThan", "<"],
+  ["contains", "contains"],
+]);
 
-const unary: Readonly<Record<string, string>> = {
-  isChecked: "checked",
-  isNotChecked: "not checked",
-  isEmpty: "empty",
-  isNotEmpty: "not empty",
-};
+const unary: ReadonlyMap<string, string> = new Map([
+  ["isChecked", "checked"],
+  ["isNotChecked", "not checked"],
+  ["isEmpty", "empty"],
+  ["isNotEmpty", "not empty"],
+]);
 
 const maxValueLength = 24;
 
 export function conditionLabel(condition: ConditionDefinition, from: string): string {
   const subject = condition.step === from ? condition.field : `${condition.step}.${condition.field}`;
-  const state = unary[condition.op];
+  const state = unary.get(condition.op);
   if (state) return `${subject} ${state}`;
-  return `${subject} ${symbols[condition.op] ?? condition.op} ${valueLabel(condition.value)}`;
+  return `${subject} ${symbols.get(condition.op) ?? condition.op} ${valueLabel(condition.value)}`;
 }
 
 function valueLabel(value: unknown): string {
@@ -112,7 +113,7 @@ function conditionAt(definition: Definition, path: DefinitionIssue["path"]): Con
   let node: unknown = definition;
   let found: ConditionDefinition | undefined;
   for (const segment of path) {
-    if (typeof node !== "object" || node === null) break;
+    if (typeof node !== "object" || node === null || !Object.hasOwn(node, segment)) break;
     node = (node as Record<string | number, unknown>)[segment];
     if (isCondition(node)) found = node;
   }

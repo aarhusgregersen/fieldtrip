@@ -4,8 +4,6 @@ import {
   type ConditionDefinition,
   type DefinitionIssue,
   type FlowDefinition,
-  fromDefinition,
-  paths,
   type StepDefinition,
   type TransitionDefinition,
 } from "@fieldtripjs/core";
@@ -13,12 +11,12 @@ import {
 export type Definition = FlowDefinition<BuiltInField>;
 
 export const pathLimit = 50;
+export const routeBudget = 50_000;
 
 export interface Evaluation {
   readonly definition: Definition;
   readonly issues: readonly DefinitionIssue[];
-  readonly paths: readonly (readonly string[])[] | undefined;
-  readonly morePaths: boolean;
+  readonly routes: Routes | undefined;
 }
 
 export type EvaluationResult = { readonly ok: true; readonly value: Evaluation } | { readonly ok: false; readonly message: string };
@@ -34,11 +32,8 @@ export function evaluate(text: string): EvaluationResult {
   if (shapeError) return { ok: false, message: shapeError };
   const definition = json as Definition;
   const issues = checkDefinition(definition);
-  const found = routable(issues) ? paths(fromDefinition(skeletonOf(definition)), { limit: pathLimit + 1 }) : undefined;
-  return {
-    ok: true,
-    value: { definition, issues, paths: found?.slice(0, pathLimit), morePaths: (found?.length ?? 0) > pathLimit },
-  };
+  const routes = routable(issues) ? routesOf(definition, { limit: pathLimit, budget: routeBudget }) : undefined;
+  return { ok: true, value: { definition, issues, routes } };
 }
 
 export function transitionsOf(step: StepDefinition<unknown>): readonly TransitionDefinition[] {
@@ -49,15 +44,38 @@ export function transitionsOf(step: StepDefinition<unknown>): readonly Transitio
 const routable = (issues: readonly DefinitionIssue[]) =>
   !issues.some((i) => i.kind === "unknown-start" || i.kind === "unknown-target");
 
-// `paths` is structural, so routes don't depend on fields or conditions; dropping them lets routes show while a field is broken.
-function skeletonOf(definition: Definition): Definition {
-  const steps = Object.fromEntries(
-    Object.entries(definition.steps).map(([name, step]) => [
-      name,
-      { next: transitionsOf(step).map((t) => ({ to: t.to })) },
-    ]),
-  );
-  return { start: definition.start, steps };
+export interface Routes {
+  readonly routes: readonly (readonly string[])[];
+  readonly more: boolean;
+  readonly exhausted: boolean;
+}
+
+// Same routes, in the same order, as core's `paths`, but with a work budget: `paths` only stops after
+// `limit` finished routes, and routes that never finish can take exponential time to rule out.
+export function routesOf(definition: Definition, { limit, budget }: { limit: number; budget: number }): Routes {
+  const steps = new Map(Object.entries(definition.steps));
+  const targets = (name: string) => [...new Set(transitionsOf(steps.get(name) ?? {}).map((t) => t.to))];
+  const routes: string[][] = [];
+  let expansions = 0;
+
+  const stack: { route: string[]; next: Iterator<string> }[] = [];
+  const enter = (route: string[]) => {
+    expansions++;
+    const name = route.at(-1)!;
+    if (transitionsOf(steps.get(name) ?? {}).length === 0) routes.push(route);
+    else stack.push({ route, next: targets(name).values() });
+  };
+
+  enter([definition.start]);
+  while (stack.length > 0) {
+    if (routes.length > limit) return { routes: routes.slice(0, limit), more: true, exhausted: false };
+    if (expansions > budget) return { routes: [], more: false, exhausted: true };
+    const top = stack.at(-1)!;
+    const step = top.next.next();
+    if (step.done) stack.pop();
+    else if (!top.route.includes(step.value) && steps.has(step.value)) enter([...top.route, step.value]);
+  }
+  return { routes: routes.slice(0, limit), more: routes.length > limit, exhausted: false };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -75,6 +93,7 @@ export function shapeErrorOf(json: unknown): string | undefined {
   for (const [name, step] of Object.entries(json.steps)) {
     const at = ["steps", name];
     if (!isRecord(step)) return `${located(at)} must be an object`;
+    if (step.end !== undefined && typeof step.end !== "boolean") return `${located([...at, "end"])} must be true or false`;
     if (step.fields !== undefined) {
       if (!isRecord(step.fields)) return `${located([...at, "fields"])} must be an object of fields keyed by name`;
       for (const [field, value] of Object.entries(step.fields)) {

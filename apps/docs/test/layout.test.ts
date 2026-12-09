@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { Definition } from "../src/playground/definition";
 import { graphOf } from "../src/playground/graph";
-import { arrowHead, type Box, edgePath, labelSize, layoutGraph } from "../src/playground/layout";
+import { arrowHead, type Box, edgePath, labelSize, layoutGraph, tryLayout } from "../src/playground/layout";
 import { presets } from "../src/playground/presets";
 
 const overlaps = (a: Box, b: Box) =>
@@ -73,5 +74,36 @@ describe("labelSize", () => {
     const two = labelSize("kind = company\nand age > 18");
     expect(two.width).toBe(one.width);
     expect(two.height).toBeGreaterThan(one.height);
+  });
+});
+
+describe("hostile step names", () => {
+  it.each(["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"])("lays out a step named %s", (name) => {
+    const definition = JSON.parse(
+      `{ "start": ${JSON.stringify(name)}, "steps": { ${JSON.stringify(name)}: { "next": "innerText" }, "innerText": {} } }`,
+    );
+    const layout = layoutGraph(graphOf(definition), "TB");
+    expect([...layout.nodes.keys()]).toEqual([name, "innerText"]);
+    expect(layout.edges.get(`${name}#0`)?.points.length).toBeGreaterThanOrEqual(2);
+    expect(Object.prototype).not.toHaveProperty("innerText");
+    expect(({} as Record<string, unknown>).width).toBeUndefined();
+  });
+});
+
+describe("tryLayout", () => {
+  it("reports a layout that fails instead of throwing", () => {
+    const names = Array.from({ length: 2000 }, (_, i) => `s${i}`);
+    const definition: Definition = {
+      start: "s0",
+      steps: Object.fromEntries(names.map((name, i) => [name, { next: names.slice(i + 1, i + 2).map((to) => ({ to })) }])),
+    };
+    const result = tryLayout(graphOf(definition), "TB");
+    if (result.ok) expect(result.layout.nodes.size).toBe(2000);
+    else expect(result.message).not.toBe("");
+  });
+
+  it("returns the layout when it succeeds", () => {
+    const result = tryLayout(graphOf({ start: "a", steps: { a: {} } }), "LR");
+    expect(result.ok && result.layout.nodes.size).toBe(1);
   });
 });

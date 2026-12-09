@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, pathLimit, shapeErrorOf } from "../src/playground/definition";
+import { fromDefinition, paths } from "@fieldtripjs/core";
+import { type Definition, evaluate, pathLimit, routesOf, shapeErrorOf } from "../src/playground/definition";
 import { presets, presetText } from "../src/playground/presets";
 
 const evaluated = (definition: unknown) => {
@@ -25,6 +26,7 @@ describe("evaluate", () => {
     [{ start: "a", steps: { a: { next: [{ to: "a", when: {} }] } } }, "steps.a.next[0].when must be a list"],
     [{ start: "a", steps: { a: { visibleWhen: [{ step: "a" }] } } }, "steps.a.visibleWhen[0] must be a condition"],
     [{ start: "a", steps: { a: { fieldsVisibleWhen: { x: [null] } } } }, "steps.a.fieldsVisibleWhen.x[0] must be"],
+    [{ start: "a", steps: { a: { end: "yes" } } }, "steps.a.end must be true or false"],
   ])("explains a definition of the wrong shape: %j", (json, message) => {
     expect(shapeErrorOf(json)).toContain(message);
   });
@@ -39,7 +41,7 @@ describe("evaluate", () => {
       },
     });
     expect(value.issues.map((i) => i.kind)).toEqual(["unknown-field", "invalid-field"]);
-    expect(value.paths).toEqual([
+    expect(value.routes?.routes).toEqual([
       ["a", "b", "c"],
       ["a", "c"],
     ]);
@@ -47,7 +49,7 @@ describe("evaluate", () => {
 
   it("has no paths while a transition points nowhere", () => {
     const value = evaluated({ start: "a", steps: { a: { next: "nowhere" } } });
-    expect(value.paths).toBeUndefined();
+    expect(value.routes).toBeUndefined();
     expect(value.issues.map((i) => i.kind)).toEqual(["unknown-target"]);
   });
 
@@ -59,8 +61,8 @@ describe("evaluate", () => {
       steps[`t${i}`] = { next };
     }
     const value = evaluated({ start: "s0", steps });
-    expect(value.paths).toHaveLength(pathLimit);
-    expect(value.morePaths).toBe(true);
+    expect(value.routes?.routes).toHaveLength(pathLimit);
+    expect(value.routes?.more).toBe(true);
   });
 });
 
@@ -78,12 +80,68 @@ describe("presets", () => {
   it("keeps the clean presets free of issues", () => {
     expect(byId("onboarding").issues).toEqual([]);
     expect(byId("insurance").issues).toEqual([]);
-    expect(byId("insurance").paths?.length).toBeGreaterThan(10);
+    expect(byId("insurance").routes?.routes.length).toBeGreaterThan(10);
   });
 
   it("shows every kind of problem in the problem preset", () => {
     expect(new Set(byId("support").issues.map((i) => i.kind))).toEqual(
       new Set(["unknown-field", "unreachable", "no-fallback", "cannot-finish", "never-answered", "impossible-value"]),
     );
+  });
+});
+
+const structureOf = (definition: Definition): Definition => ({
+  start: definition.start,
+  steps: Object.fromEntries(
+    Object.entries(definition.steps).map(([name, step]) => [
+      name,
+      { ...(step.next === undefined ? {} : { next: typeof step.next === "string" ? step.next : step.next.map((t) => ({ to: t.to })) }), ...(step.end ? { end: true } : {}) },
+    ]),
+  ),
+});
+
+describe("routesOf", () => {
+  const complete = (size: number, end: boolean): Definition => {
+    const names = Array.from({ length: size }, (_, i) => `s${i}`);
+    const targets = (name: string) => [...names.filter((n) => n !== name), ...(end ? ["done"] : [])].map((to) => ({ to }));
+    return { start: "s0", steps: { ...Object.fromEntries(names.map((name) => [name, { next: targets(name) }])), done: {} } };
+  };
+
+  it.each([
+    ...presets.map((p) => [p.id, p.definition] as const),
+    ["complete graph that can finish", complete(5, true)],
+    ["dead end without end: true", { start: "a", steps: { a: { next: ["b", "c"].map((to) => ({ to })) }, b: {}, c: { end: true } } }],
+  ] as const)("lists the same routes as core's paths for %s", (_, definition) => {
+    const flow = fromDefinition(structureOf(definition as Definition));
+    expect(routesOf(definition as Definition, { limit: 1000, budget: 1_000_000 })).toEqual({
+      routes: paths(flow),
+      more: false,
+      exhausted: false,
+    });
+  });
+
+  it("stops at the limit like core's paths", () => {
+    const definition = complete(6, true);
+    const routes = routesOf(definition, { limit: 7, budget: 1_000_000 });
+    expect(routes.routes).toEqual(paths(fromDefinition(definition), { limit: 7 }));
+    expect(routes.more).toBe(true);
+  });
+
+  it("gives up on routes that can never finish within its budget", () => {
+    const started = performance.now();
+    expect(routesOf(complete(12, false), { limit: pathLimit, budget: 50_000 })).toEqual({ routes: [], more: false, exhausted: true });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("is what evaluate reports for a flow that can't finish", () => {
+    expect(evaluated(complete(12, false)).routes?.exhausted).toBe(true);
+  });
+});
+
+describe("hostile step names", () => {
+  it.each(["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"])("checks a flow with a step named %s", (name) => {
+    const value = evaluate(`{ "start": ${JSON.stringify(name)}, "steps": { ${JSON.stringify(name)}: { "next": "innerText" }, "innerText": {} } }`);
+    expect(value.ok && value.value.routes?.routes).toEqual([[name, "innerText"]]);
+    expect(Object.prototype).not.toHaveProperty("innerText");
   });
 });

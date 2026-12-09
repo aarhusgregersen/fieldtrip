@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatJson } from "../src/playground/format";
-import { decodeShare, encodeShare } from "../src/playground/share";
+import { decodeShare, encodeShare, maxSharedBytes } from "../src/playground/share";
 
 describe("share", () => {
   it("round-trips the editor text, whitespace and all", async () => {
@@ -24,6 +24,17 @@ describe("share", () => {
     expect(await decodeShare("#overview")).toBeUndefined();
     expect(await decodeShare("#flow=not*base64")).toBeUndefined();
     expect(await decodeShare("#flow=AAAA")).toBeUndefined();
+  });
+
+  it("refuses a link that inflates past the size cap", async () => {
+    const bomb = await encodeShare({ text: " ".repeat(maxSharedBytes * 50) });
+    expect(bomb.length).toBeLessThan(200_000);
+    expect(await decodeShare(bomb)).toBeUndefined();
+  });
+
+  it("still reads a link just under the size cap", async () => {
+    const text = "x".repeat(maxSharedBytes);
+    expect(await decodeShare(await encodeShare({ text }))).toEqual({ text });
   });
 
   it("compresses a realistic definition", async () => {

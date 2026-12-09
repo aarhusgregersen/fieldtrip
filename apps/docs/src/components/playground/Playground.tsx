@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Evaluation, evaluate, located, pathLimit } from "../../playground/definition";
 import { formatJson } from "../../playground/format";
 import {
+  type FlowGraph,
   graphOf,
   type Highlight,
   issueHighlight,
@@ -12,7 +13,7 @@ import {
   severityByStep,
   stepHighlight,
 } from "../../playground/graph";
-import { type Direction, layoutGraph } from "../../playground/layout";
+import { type Direction, type Layout, tryLayout } from "../../playground/layout";
 import { presets, presetText } from "../../playground/presets";
 import { decodeShare, encodeShare, type Shared } from "../../playground/share";
 import { FlowGraphView } from "./FlowGraph";
@@ -44,11 +45,22 @@ const shareOf = (text: string): Shared => {
   return preset ? { preset: preset.id } : { text };
 };
 
+interface View {
+  readonly evaluation: Evaluation;
+  readonly graph: FlowGraph;
+  readonly layout: Layout;
+  readonly direction: Direction;
+}
+
+type Problem = { readonly kind: "parse" | "layout"; readonly message: string };
+
 export default function Playground() {
   const [text, setText] = useState<string>();
-  const [evaluation, setEvaluation] = useState<Evaluation>();
-  const [parseError, setParseError] = useState<string>();
+  const [view, setView] = useState<View>();
+  const [problem, setProblem] = useState<Problem>();
   const [direction, setDirection] = useState<Direction>("TB");
+  const directionRef = useRef(direction);
+  directionRef.current = direction;
   const [selected, setSelected] = useState<Focus>();
   const [hovered, setHovered] = useState<Focus>();
   const [notice, setNotice] = useState<string>();
@@ -68,6 +80,21 @@ export default function Playground() {
     return () => window.removeEventListener("hashchange", load);
   }, []);
 
+  const show = useCallback((evaluation: Evaluation, direction: Direction) => {
+    const graph = graphOf(evaluation.definition);
+    const laid = tryLayout(graph, direction);
+    if (!laid.ok) {
+      setProblem({ kind: "layout", message: laid.message });
+      return;
+    }
+    setView({ evaluation, graph, layout: laid.layout, direction });
+    setProblem(undefined);
+  }, []);
+
+  useEffect(() => {
+    if (view && view.direction !== direction) show(view.evaluation, direction);
+  }, [view, direction, show]);
+
   useEffect(() => {
     if (text === undefined) return;
     let cancelled = false;
@@ -75,12 +102,11 @@ export default function Playground() {
       () => {
         const result = evaluate(text);
         if (result.ok) {
-          setEvaluation(result.value);
-          setParseError(undefined);
+          show(result.value, directionRef.current);
           setSelected(undefined);
           setHovered(undefined);
         } else {
-          setParseError(result.message);
+          setProblem({ kind: "parse", message: result.message });
         }
         void encodeShare(shareOf(text)).then((hash) => {
           if (cancelled || location.hash === hash) return;
@@ -95,10 +121,11 @@ export default function Playground() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [text]);
+  }, [text, show]);
 
-  const graph = useMemo(() => evaluation && graphOf(evaluation.definition), [evaluation]);
-  const layout = useMemo(() => graph && layoutGraph(graph, direction), [graph, direction]);
+  const evaluation = view?.evaluation;
+  const routes = evaluation?.routes;
+  const graph = view?.graph;
   const severities = useMemo(() => severityByStep(evaluation?.issues ?? []), [evaluation]);
   const ordered = useMemo(
     () =>
@@ -113,7 +140,7 @@ export default function Playground() {
     if (!focus || !evaluation || !graph) return undefined;
     if (focus.kind === "step") return stepHighlight(focus.step, graph);
     if (focus.kind === "route") {
-      const route = evaluation.paths?.[focus.index];
+      const route = evaluation.routes?.routes[focus.index];
       return route && routeHighlight(route, graph);
     }
     const issue = evaluation.issues[focus.index];
@@ -216,24 +243,25 @@ export default function Playground() {
               setText(e.target.value);
               setNotice(undefined);
             }}
-            aria-invalid={parseError !== undefined}
+            aria-invalid={problem?.kind === "parse"}
             aria-describedby="ftp-parse-error"
           />
           <p id="ftp-parse-error" className="ftp-parse-error" role="alert">
-            {parseError && (
+            {problem && (
               <>
-                <strong>Not a definition yet:</strong> {parseError}. The graph shows the last version that was.
+                <strong>{problem.kind === "parse" ? "Not a definition yet:" : "Couldn't draw this flow:"}</strong> {problem.message}.
+                The graph shows the last version that {problem.kind === "parse" ? "was" : "could be drawn"}.
               </>
             )}
           </p>
         </div>
 
-        <div className="ftp-graph" data-stale={parseError !== undefined || undefined}>
-          {graph && layout ? (
+        <div className="ftp-graph" data-stale={problem !== undefined || undefined}>
+          {view ? (
             <FlowGraphView
-              graph={graph}
-              layout={layout}
-              direction={direction}
+              graph={view.graph}
+              layout={view.layout}
+              direction={view.direction}
               severities={severities}
               highlight={highlight}
               selectedStep={selectedStep}
@@ -241,7 +269,7 @@ export default function Playground() {
               onClear={clear}
             />
           ) : (
-            <p className="ftp-empty">{parseError ? "Fix the JSON to see the graph." : "Loading…"}</p>
+            <p className="ftp-empty">{problem ? "Fix the definition to see the graph." : "Loading…"}</p>
           )}
         </div>
       </div>
@@ -296,17 +324,21 @@ export default function Playground() {
           <h2 id="ftp-paths-title">
             paths
             <span className="ftp-count">
-              {evaluation?.paths &&
-                `${evaluation.paths.length}${evaluation.morePaths ? "+" : ""} route${evaluation.paths.length === 1 ? "" : "s"} to an end`}
+              {routes &&
+                !routes.exhausted &&
+                `${routes.routes.length}${routes.more ? "+" : ""} route${routes.routes.length === 1 ? "" : "s"} to an end`}
             </span>
           </h2>
-          {evaluation && !evaluation.paths && <p className="ftp-muted">Routes appear once every transition points at a step that exists.</p>}
-          {evaluation?.paths?.length === 0 && <p className="ftp-muted">No route from the start reaches a step that ends the flow.</p>}
+          {evaluation && !routes && <p className="ftp-muted">Routes appear once every transition points at a step that exists.</p>}
+          {routes?.exhausted && <p className="ftp-muted">Too many routes to list: the steps branch and loop into more combinations than is reasonable to walk.</p>}
+          {routes && !routes.exhausted && routes.routes.length === 0 && (
+            <p className="ftp-muted">No route from the start reaches a step that ends the flow.</p>
+          )}
           <ol className="ftp-list">
-            {evaluation?.paths?.map((route, index) => {
+            {routes?.routes.map((route, index) => {
               const focusOf: Focus = { kind: "route", index };
               return (
-                <li key={route.join(">")}>
+                <li key={index}>
                   <button
                     type="button"
                     className="ftp-route"
@@ -323,7 +355,7 @@ export default function Playground() {
               );
             })}
           </ol>
-          {evaluation?.morePaths && <p className="ftp-muted">Showing the first {pathLimit}.</p>}
+          {routes?.more && <p className="ftp-muted">Showing the first {pathLimit}.</p>}
         </section>
       </div>
     </div>

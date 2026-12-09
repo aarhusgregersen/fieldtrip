@@ -45,27 +45,31 @@ export function labelOf(edge: TransitionEdge): string | undefined {
   return edge.label ?? (edge.otherwise ? "otherwise" : undefined);
 }
 
+// dagre keys plain objects by these, so a step named "__proto__" or "constructor" must not reach it as is.
+const nodeKey = (id: string) => `s:${id}`;
+const edgeKey = (id: string) => `e:${id}`;
+
 export function layoutGraph(graph: FlowGraph, direction: Direction): Layout {
   const g = new dagre.graphlib.Graph<GraphLabel, NodeLabel, EdgeLabel>({ multigraph: true });
   g.setGraph({ rankdir: direction, nodesep: 36, ranksep: 56, edgesep: 16, marginx: 16, marginy: 16 });
   g.setDefaultEdgeLabel(() => ({}));
 
-  for (const node of graph.nodes) g.setNode(node.id, nodeSize(node));
+  for (const node of graph.nodes) g.setNode(nodeKey(node.id), nodeSize(node));
   for (const edge of graph.edges) {
     const label = labelOf(edge);
-    g.setEdge(edge.from, edge.to, label ? { ...labelSize(label), labelpos: "c" } : {}, edge.id);
+    g.setEdge(nodeKey(edge.from), nodeKey(edge.to), label ? { ...labelSize(label), labelpos: "c" } : {}, edgeKey(edge.id));
   }
   dagre.layout(g);
 
   const nodes = new Map<string, Box>();
   for (const node of graph.nodes) {
-    const { x = 0, y = 0, width, height } = g.node(node.id);
+    const { x = 0, y = 0, width, height } = g.node(nodeKey(node.id));
     nodes.set(node.id, { x: x - width / 2, y: y - height / 2, width, height });
   }
 
   const edges = new Map<string, { points: readonly Point[]; label: Box | undefined }>();
   for (const edge of graph.edges) {
-    const laid = g.edge(edge.from, edge.to, edge.id);
+    const laid = g.edge(nodeKey(edge.from), nodeKey(edge.to), edgeKey(edge.id));
     const hasLabel = labelOf(edge) !== undefined && laid.x !== undefined && laid.y !== undefined;
     edges.set(edge.id, {
       points: laid.points ?? [],
@@ -73,6 +77,17 @@ export function layoutGraph(graph: FlowGraph, direction: Direction): Layout {
     });
   }
   return { nodes, edges };
+}
+
+export type LayoutResult = { readonly ok: true; readonly layout: Layout } | { readonly ok: false; readonly message: string };
+
+// dagre recurses per rank, so a long enough chain overflows the stack; that must not take the page down.
+export function tryLayout(graph: FlowGraph, direction: Direction): LayoutResult {
+  try {
+    return { ok: true, layout: layoutGraph(graph, direction) };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
