@@ -6,4 +6,4 @@ State machines for human input: typed, testable, analyzable multi-step flows. Ze
 pnpm add @fieldtripjs/core
 ```
 
-See the [main README](https://github.com/aarhusgregersen/fieldtrip#readme) for docs.
+**[Documentation](https://aarhusgregersen.github.io/fieldtrip/)**
