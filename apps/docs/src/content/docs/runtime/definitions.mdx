@@ -26,6 +26,22 @@ const flow = fromDefinition({
 
 The trade-off: a flow from JSON isn't typed by its steps and fields, because they are only known at runtime. Use `defineFlow` for flows you write in code.
 
+To type a definition you store or build, use `FlowDefinition<BuiltInField>`. The type parameter is the field description: `BuiltInField` for the built-in kinds, or your own type when you [map fields yourself](#your-own-field-types).
+
+```ts twoslash
+import type { BuiltInField, FlowDefinition } from "@fieldtripjs/core";
+
+const definition: FlowDefinition<BuiltInField> = {
+  start: "applicant",
+  steps: {
+    applicant: { fields: { age: { kind: "number", required: true } }, next: "done" },
+    done: { end: true },
+  },
+};
+```
+
+Steps take `end: true` like in code, see [end steps](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps). A transition can have an `id`, which comes back in [issues](/fieldtrip/runtime/checking/#what-an-issue-is-about) so a builder UI can find its rule after the list is reordered.
+
 ## Field kinds
 
 With built-in field kinds, a definition is self-contained: the browser and the server run the same JSON and decode answers identically, with no schema code to keep in sync between them.
@@ -45,10 +61,10 @@ Answers arrive typed from a UI and as strings from a database or form post, so e
 Pass a `schema` callback to map fields to schemas yourself. It maps every field, so delegate the built-in ones to `builtInSchema`:
 
 ```ts twoslash
-import { z } from "zod";
 import type { FlowDefinition } from "@fieldtripjs/core";
 declare const definition: FlowDefinition<{ kind: string }>;
 // ---cut---
+import { z } from "zod";
 import { builtInSchema, fromDefinition, type BuiltInField } from "@fieldtripjs/core";
 
 const signatureSchema = z.string().startsWith("data:image/png");
@@ -68,7 +84,7 @@ A condition is `{ step, field, op, value? }`.
 
 ## Visibility
 
-Definitions support the same [visibility rules](/fieldtrip/guides/visibility/) as `defineFlow`, as lists of conditions:
+Definitions support [visibility rules](/fieldtrip/guides/visibility/) as lists of conditions:
 
 ```json
 {
@@ -76,6 +92,16 @@ Definitions support the same [visibility rules](/fieldtrip/guides/visibility/) a
   "fieldsVisibleWhen": { "phone": [{ "step": "contact", "field": "method", "op": "equals", "value": "phone" }] }
 }
 ```
+
+## What JSON can't express
+
+Conditions as data are less flexible than functions:
+
+| In code | In JSON | Workaround |
+|---|---|---|
+| Any logic in `when` | Conditions ANDed | OR: separate transitions to the same target |
+| Any logic in `visibleWhen` | Conditions ANDed, no OR | Branch instead: transitions to the step for each case, and a fallback past it |
+| `validate` across fields and steps | Not supported | A field's own schema via the [`schema`](#your-own-field-types) option, or a step that routes back when a combination isn't allowed |
 
 ## Errors
 

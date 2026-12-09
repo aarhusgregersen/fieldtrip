@@ -25,7 +25,7 @@ Transitions point at their targets as data, even when the condition deciding bet
 ```text
 start(flow)                        → state
 setInputs(flow, state, inputs)     → state
-next(flow, state)                  → { ok, state } or { ok: false, issues }
+next(flow, state)                  → { ok: true, state } or { ok: false, state, issues }
 back(flow, state)                  → state
 ```
 

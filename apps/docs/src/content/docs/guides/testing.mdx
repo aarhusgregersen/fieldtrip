@@ -9,9 +9,9 @@ The examples use the [onboarding flow](/fieldtrip/guides/running/#the-example-fl
 
 ```ts twoslash
 import { onboarding } from "./src/flows/onboarding";
-declare function expect(value: unknown): { toEqual(expected: unknown): void };
 // ---cut---
 import { run } from "@fieldtripjs/core";
+import { expect } from "vitest";
 
 const outcome = await run(onboarding, {
   company: { name: "Acme", employees: 3 },
@@ -28,7 +28,8 @@ expect(outcome.status).toEqual("complete");
 
 | Property | Meaning |
 |---|---|
-| `status` | `"complete"`, `"unanswered"` (stopped at a step with no answers), `"invalid"` (with `issues`), or `"looped"` |
+| `status` | `"complete"`, `"unanswered"` (stopped at a step with no answers), `"invalid"`, or `"looped"` |
+| `issues` | Only when `status` is `"invalid"`: check the status first, and TypeScript narrows the type |
 | `path` | The steps it went through |
 | `values` | The result, as `result()` would return it |
 | `state` | The final state, if you want to keep going |

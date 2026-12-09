@@ -20,7 +20,7 @@ paths(onboarding);
 //  ["company", "useCase", "invite", "done"]]
 ```
 
-Use it to check test coverage, to size a progress bar by the longest route, or to review a flow with someone who doesn't read code. `paths` stops after 1000 paths by default; pass `{ limit }` to change that.
+`paths` follows transitions only, so a step hidden by `visibleWhen` still appears on every path through it: the route that skips it isn't listed separately. Use it to check test coverage (plus one test per hidden step), to size a progress bar by the longest route, or to review a flow with someone who doesn't read code. `paths` stops after 1000 paths by default; pass `{ limit }` to change that.
 
 ## Problems
 
@@ -51,7 +51,8 @@ analyze(flow);
 | `unreachable` | No route from the start step leads here. |
 | `no-fallback` | Every transition is conditional, so a user can get stuck (`FlowStuckError`). |
 | `dead-transition` | Listed after an unconditional transition, so it is never taken. |
-| `cannot-finish` | No route from here reaches a terminal step. |
+| `cannot-finish` | No route from here reaches a terminal step. Once any step has `end: true`, only `end` steps count as terminal. |
+| `dead-end` | A step with no `next` that isn't marked `end: true`, in a flow where other steps are. See [end steps](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps). |
 
 Run `analyze` in a unit test to stop these from shipping.
 

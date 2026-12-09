@@ -18,6 +18,6 @@ export const onboarding = defineFlow({
     shopify: { fields: { storeUrl: z.url("Enter your store's URL, starting with https://") }, next: "invite" },
     sales: { fields: { phone: z.string("Enter a phone number").trim().min(8, "Enter a phone number") }, next: "done" },
     invite: { fields: { email: z.union([z.literal(""), z.email("Enter an email or leave it empty")]).default("") }, next: "done" },
-    done: {},
+    done: { end: true },
   },
 });

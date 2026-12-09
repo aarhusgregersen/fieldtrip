@@ -46,6 +46,32 @@ const onboarding = defineFlow({
 
 If no transition matches, `next` throws `FlowStuckError`. [`analyze`](/fieldtrip/guides/analysis/) warns about steps that can get stuck (`no-fallback`) before that happens.
 
+## Outcomes and end steps
+
+A flow can end in several outcomes. A common shape is a summary page, then a page per outcome:
+
+```ts twoslash
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+
+const eligibility = defineFlow({
+  start: "applicant",
+  steps: {
+    applicant: { fields: { age: z.coerce.number().int().min(18) }, next: "summary" },
+    summary: {
+      next: [{ to: "manualReview", when: (_, all) => (all.applicant?.age ?? 0) > 60 }, { to: "approved" }],
+    },
+    approved: { end: true },
+    manualReview: { end: true },
+  },
+});
+```
+
+- Submitting `summary` moves to the outcome step. The flow completes when the user submits that one too, so an outcome page can still ask for something, e.g. a "Done" button or a callback time.
+- To finish straight from the summary instead, hide the outcome steps with `visibleWhen: () => false`: a hidden terminal step completes the flow as soon as it is reached, and `state.current` still tells you which outcome it was.
+
+By default every step without `next` ends the flow. Mark the steps that should with `end: true`, as above, and a step with neither `next` nor `end` becomes a mistake instead of a silent finish: [`analyze`](/fieldtrip/guides/analysis/) reports it as a `dead-end`, and submitting it throws `FlowStuckError`. A step can't have both `end` and `next`.
+
 ## Typed conditions
 
 A condition gets two arguments:

@@ -145,10 +145,9 @@ export const checkout = defineFlow({
   },
 });
 // @filename: checkout.test.ts
-declare function test(name: string, fn: () => Promise<void>): void;
-declare function expect(value: unknown): { toEqual(expected: unknown): void };
 // ---cut---
 import { run } from "@fieldtripjs/core";
+import { expect, test } from "vitest";
 import { checkout } from "./checkout";
 
 test("Danish companies are asked for a VAT number", async () => {

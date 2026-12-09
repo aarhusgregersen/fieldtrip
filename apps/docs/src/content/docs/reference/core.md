@@ -38,7 +38,7 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 
 | Export | Signature | Guide |
 |---|---|---|
-| `run`, `runSync` | `(flow, answers) → { status, path, values, state, issues? }` | [Testing](/fieldtrip/guides/testing/) |
+| `run`, `runSync` | `(flow, answers) → { status, path, values, state }`, plus `issues` when `status` is `"invalid"` | [Testing](/fieldtrip/guides/testing/) |
 | `stepAnswers` | `(flow, state, step?) → { set, cleared }` | [Saving answers on a server](/fieldtrip/guides/server/) |
 | `pathInputs` | `(flow, state) → inputs per step on the path` | [Saving answers on a server](/fieldtrip/guides/server/) |
 | `advance`, `advanceSync` | `(flow, { from, answers }) → { ok: true, step, status, values } \| { ok: false, issues }` | [Saving answers on a server](/fieldtrip/guides/server/#deciding-where-a-step-leads) |
@@ -50,7 +50,7 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 | `paths` | `(flow, { limit = 1000 }?) → StepName[][]` | [Analysis](/fieldtrip/guides/analysis/) |
 | `analyze` | `(flow) → Diagnostic[]` | [Analysis](/fieldtrip/guides/analysis/#problems) |
 | `edges` | `(flow) → { from, to, conditional }[]` | [Analysis](/fieldtrip/guides/analysis/#limits) |
-| `terminals` | `(flow) → StepName[]` | [Analysis](/fieldtrip/guides/analysis/#limits) |
+| `terminals` | `(flow) → StepName[]` — the steps that end the flow | [Analysis](/fieldtrip/guides/analysis/#limits) |
 
 ## Errors
 

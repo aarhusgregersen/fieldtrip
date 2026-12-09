@@ -3,7 +3,7 @@ title: Status and roadmap
 description: What fieldtrip does not do yet.
 ---
 
-fieldtrip is at v0.4 and used in production. The API can still change between minor versions; check the release notes when upgrading.
+fieldtrip is at v0.5 and used in production. The API can still change between minor versions; check the release notes when upgrading.
 
 Not yet supported:
 

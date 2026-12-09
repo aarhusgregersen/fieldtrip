@@ -19,7 +19,31 @@ checkDefinition(definition);
 
 - **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
 - **Warnings** compile but probably don't do what was meant: the analysis, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
-- The analysis is skipped while the start step or a transition target doesn't exist.
+- While the start step or a transition target doesn't exist, or a step has both `end` and `next`, only the errors are reported: the analysis and the [condition checks](#conditions-against-routes) are skipped until they are fixed. Fix errors first.
+
+## Every kind
+
+| Kind | Severity | Meaning |
+|---|---|---|
+| `unknown-start`, `unknown-target`, `unknown-step`, `unknown-field` | error | Refers to a step or field that doesn't exist |
+| `invalid-field` | error | A field description its schema mapper rejects, e.g. `choice` without `options` |
+| `end-with-next` | error | A step has both `end: true` and `next` |
+| `unknown-operator` | warning | Never matches |
+| `invalid-value` | warning | A missing comparison value, or `greaterThan`/`lessThan` against something that isn't a number |
+| `never-answered`, `maybe-unanswered`, `impossible-value` | warning | See [conditions against routes](#conditions-against-routes) |
+| `unreachable`, `no-fallback`, `dead-transition`, `cannot-finish`, `dead-end` | warning | The [analysis](/fieldtrip/guides/analysis/#problems) |
+
+## What an issue is about
+
+Besides `path` and an English `message`, each issue says what it is about, so a builder can word it for its own users without parsing the path:
+
+| Field | Set when |
+|---|---|
+| `step` | The issue is on a step |
+| `transition` | `{ index, to, id }`: it is on a transition, or on a condition in one. `id` is the transition's own `id`, if you gave it one |
+| `field` | It is on a field definition or a `fieldsVisibleWhen` rule |
+| `condition` | It is on a condition, as written in the definition. The field the condition reads is `condition.field` |
+| `outcome` | `"always"` or `"never"`: a condition that matches regardless of the answer (`never-answered`, `impossible-value`, unparseable `greaterThan`/`lessThan` values, unknown operators) |
 
 ## Conditions against routes
 

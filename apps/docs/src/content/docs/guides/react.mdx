@@ -75,7 +75,9 @@ export function App() {
 }
 ```
 
-`field("nme")` is a type error, and so is a field from another step.
+`field("nme")` is a type error. `field` accepts every field name in the flow, not just the current step's, so render each step's fields only in that step's component: a field from another step reports `visible: false`, and its `onChange` writes to the current step.
+
+`value` is the raw input (`unknown`), not the parsed value: it is whatever was last passed to `onChange`, or `undefined`.
 
 `useFlow(flow, options)` is the same controller without context, for a flow rendered in one component.
 
