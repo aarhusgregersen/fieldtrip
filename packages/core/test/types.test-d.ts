@@ -42,6 +42,26 @@ describe("types", () => {
     });
   });
 
+  it("infers the flow from fields alone, never from annotated callbacks", () => {
+    const flow = defineFlow({
+      start: "a",
+      steps: {
+        a: {
+          fields: { n: z.number() },
+          // @ts-expect-error validate cannot widen a's values
+          validate: (v: { n: number; extra: string }) => undefined,
+          next: "b",
+        },
+        b: {
+          fields: { m: z.string() },
+          // @ts-expect-error visibleWhen cannot widen the flow's values
+          visibleWhen: (all: { a?: { n: number; extra: string } }) => true,
+        },
+      },
+    });
+    expectTypeOf<FlowValues<typeof flow>>().toEqualTypeOf<{ readonly a?: { n: number }; readonly b?: { m: string } }>();
+  });
+
   it("rejects unknown fields on other steps", () => {
     defineFlow({
       start: "a",
