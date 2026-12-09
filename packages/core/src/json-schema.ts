@@ -10,7 +10,7 @@ export function definitionJsonSchema(field: JsonSchema = builtInFieldJsonSchema)
     $schema: "https://json-schema.org/draft/2020-12/schema",
     title: "FlowDefinition",
     description:
-      "A multi-step flow. The user starts at `start`, fills in each step's fields, and moves on along the first transition whose conditions all hold. A step without `next` ends the flow.",
+      "A multi-step flow. The user starts at `start`, fills in each step's fields, and moves on along the first transition whose conditions all hold. A step without `next` ends the flow, unless some step sets `end`: then only steps with `end` do.",
     type: "object",
     required: ["start", "steps"],
     additionalProperties: false,
@@ -47,6 +47,7 @@ export function definitionJsonSchema(field: JsonSchema = builtInFieldJsonSchema)
         required: ["to"],
         additionalProperties: false,
         properties: {
+          id: { type: "string", description: "Your own id for the transition, returned with issues about it." },
           to: { type: "string", description: "Name of the step to go to." },
           when: { $ref: "#/$defs/conditions" },
         },
@@ -68,6 +69,11 @@ export function definitionJsonSchema(field: JsonSchema = builtInFieldJsonSchema)
             description:
               "A step name, or transitions tried in order where the first match wins. End with a transition without `when`, or a user who matches none gets stuck.",
             anyOf: [{ type: "string" }, { type: "array", items: { $ref: "#/$defs/transition" } }],
+          },
+          end: {
+            type: "boolean",
+            description:
+              "Marks a step that ends the flow; it can't have `next`. Once any step sets it, a step without `next` or `end` is a dead end where the user gets stuck.",
           },
         },
       },

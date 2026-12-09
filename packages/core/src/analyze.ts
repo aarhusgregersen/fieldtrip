@@ -1,4 +1,4 @@
-import { type AnyFlow, type Step, type StepName, stepOf } from "./define.js";
+import { type AnyFlow, endsFlow, type Step, type StepName, stepOf } from "./define.js";
 
 export interface Edge<FL extends AnyFlow = AnyFlow> {
   readonly from: StepName<FL>;
@@ -10,7 +10,8 @@ export type Diagnostic<FL extends AnyFlow = AnyFlow> =
   | { readonly kind: "unreachable"; readonly step: StepName<FL> }
   | { readonly kind: "no-fallback"; readonly step: StepName<FL> }
   | { readonly kind: "dead-transition"; readonly step: StepName<FL>; readonly to: StepName<FL> }
-  | { readonly kind: "cannot-finish"; readonly step: StepName<FL> };
+  | { readonly kind: "cannot-finish"; readonly step: StepName<FL> }
+  | { readonly kind: "dead-end"; readonly step: StepName<FL> };
 
 export function edges<FL extends AnyFlow>(flow: FL): Edge<FL>[] {
   return Object.entries(flow.steps as Record<string, Step>).flatMap(([from, step]) =>
@@ -19,7 +20,7 @@ export function edges<FL extends AnyFlow>(flow: FL): Edge<FL>[] {
 }
 
 export function terminals<FL extends AnyFlow>(flow: FL): StepName<FL>[] {
-  return Object.keys(flow.steps).filter((name) => stepOf(flow, name).transitions.length === 0);
+  return Object.keys(flow.steps).filter((name) => endsFlow(flow, name));
 }
 
 // Structural: conditions are opaque functions, so every conditional edge is assumed takeable.
@@ -54,7 +55,9 @@ export function analyze<FL extends AnyFlow>(flow: FL): Diagnostic<FL>[] {
       diagnostics.push({ kind: "unreachable", step: name });
       continue;
     }
-    if (!canFinish.has(name)) diagnostics.push({ kind: "cannot-finish", step: name });
+    if (!canFinish.has(name)) {
+      diagnostics.push({ kind: step.transitions.length === 0 ? "dead-end" : "cannot-finish", step: name });
+    }
 
     const fallback = step.transitions.findIndex((t) => t.when === undefined);
     if (step.transitions.length > 0 && fallback === -1) {
