@@ -5,7 +5,32 @@ description: Move a user through a flow with start, setInputs, next and back, an
 
 Every operation takes the flow and a state and returns a new state. There are no UI or framework assumptions: the same calls run in a browser, a server or a test.
 
-The examples use this onboarding flow:
+## The example flow
+
+The guides use this onboarding flow. Large companies go to sales, e-commerce companies are asked for their store:
+
+```ts twoslash title="onboarding.ts"
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+
+export const onboarding = defineFlow({
+  start: "company",
+  steps: {
+    company: {
+      fields: { name: z.string().min(1), employees: z.coerce.number().int().positive() },
+      next: [{ to: "sales", when: (v) => v.employees > 20 }, { to: "useCase" }],
+    },
+    useCase: {
+      fields: { useCase: z.enum(["ecommerce", "agency", "saas"]) },
+      next: [{ to: "shopify", when: (v) => v.useCase === "ecommerce" }, { to: "invite" }],
+    },
+    shopify: { fields: { storeUrl: z.url() }, next: "invite" },
+    sales: { fields: { phone: z.string().min(8) }, next: "done" },
+    invite: { fields: { emails: z.array(z.email()).default([]) }, next: "done" },
+    done: {},
+  },
+});
+```
 
 ```text
 company ─┬─ employees > 20 ──────────────→ sales ──────────┐

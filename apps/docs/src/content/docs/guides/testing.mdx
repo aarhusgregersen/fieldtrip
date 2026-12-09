@@ -5,6 +5,8 @@ description: Test every branch of a flow as a plain unit test with run.
 
 Your flow's business logic is data and functions, so you can test it without React, a DOM, Playwright or a network.
 
+The examples use the [onboarding flow](/fieldtrip/guides/running/#the-example-flow) from Running a flow.
+
 ```ts twoslash
 import { onboarding } from "./src/flows/onboarding";
 declare function expect(value: unknown): { toEqual(expected: unknown): void };
