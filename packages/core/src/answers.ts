@@ -23,12 +23,22 @@ export type AdvanceResult<FL extends AnyFlow> =
       readonly step: StepName<FL>;
       readonly status: "active" | "complete";
       readonly values: FlowValues<FL>;
+      readonly dropped: readonly DroppedAnswer<FL>[];
     }
   | { readonly ok: false; readonly issues: FieldIssues };
+
+// A stored answer left out of `values` because its schema or its step's `validate` rejected it.
+export interface DroppedAnswer<FL extends AnyFlow> {
+  readonly step: StepName<FL>;
+  readonly field: string;
+  readonly issues: readonly string[];
+}
 
 export interface AdvanceInput<FL extends AnyFlow> {
   readonly from: StepName<FL>;
   readonly answers: Answers<FL>;
+  // What invalid answers to `from` do; those of other steps always count as unanswered.
+  readonly invalid?: "reject" | "unanswered";
 }
 
 type Result = StandardSchemaV1.Result<unknown>;
@@ -76,27 +86,47 @@ const inputsOf = (input: AdvanceInput<AnyFlow>, step: string): Readonly<Record<s
 
 const answerOf = (input: AdvanceInput<AnyFlow>, step: string, field: string) => inputsOf(input, step)[field];
 
+interface Parsed {
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly issues: FieldIssues;
+}
+
 function decide<FL extends AnyFlow>(flow: FL, input: AdvanceInput<FL>, lookup: Lookup): AdvanceResult<FL> {
-  const parse = (step: string, earlier: StepRecords) => {
+  // `validate` only runs once every visible field parsed, since its values are typed as complete.
+  const parse = (step: string, earlier: StepRecords): Parsed => {
     const visible = visibleAt(flow, step, inputsOf(input, step), earlier);
     const parsed = visible.flatMap((field) => {
       const result = lookup(step, field);
       return result ? [[field, result] as const] : [];
     });
-    return settle(flow, step, parsed, earlier);
+    const settled = settle(flow, step, parsed, earlier);
+    if (settled.ok) return { values: settled.values, issues: {} };
+    const values = parsed.flatMap(([field, result]) =>
+      result.issues || Object.hasOwn(settled.issues, field) ? [] : [[field, result.value] as const],
+    );
+    return { values: Object.fromEntries(values), issues: settled.issues };
   };
+  const droppedOf = (step: string, issues: FieldIssues) =>
+    Object.entries(issues)
+      .filter(([field]) => answerOf(input, step, field) !== undefined)
+      .map(([field, fieldIssues]) => ({ step: step as StepName<FL>, field, issues: fieldIssues }));
 
-  const known = knownValues(Object.keys(input.answers).filter((s) => s !== input.from), parse);
+  const others = knownValues(Object.keys(input.answers).filter((s) => s !== input.from), parse);
+  const known = Object.fromEntries(Object.entries(others).map(([step, parsed]) => [step, parsed.values]));
   const own = parse(input.from, known);
-  if (!own.ok) return { ok: false, issues: own.issues };
+  if (Object.keys(own.issues).length > 0 && input.invalid !== "unanswered") return { ok: false, issues: own.issues };
 
   const values = { ...known, [input.from]: own.values };
+  const dropped = [...Object.entries(others), [input.from, own] as const].flatMap(([step, parsed]) =>
+    droppedOf(step, parsed.issues),
+  );
   const step = stepOf(flow, input.from);
   const done = (to: string, status: "active" | "complete"): AdvanceResult<FL> => ({
     ok: true,
     step: to as StepName<FL>,
     status,
     values: values as FlowValues<FL>,
+    dropped,
   });
   if (step.transitions.length === 0) {
     finish(flow, input.from);
@@ -113,16 +143,17 @@ function decide<FL extends AnyFlow>(flow: FL, input: AdvanceInput<FL>, lookup: L
 // so parse until nothing changes. Each step sees every other known step as earlier.
 function knownValues(
   steps: readonly string[],
-  parse: (step: string, earlier: StepRecords) => ReturnType<typeof settle>,
-): StepRecords {
-  let known: StepRecords = {};
+  parse: (step: string, earlier: StepRecords) => Parsed,
+): Readonly<Record<string, Parsed>> {
+  let known: Record<string, Parsed> = {};
   for (let round = 0; round <= steps.length; round++) {
-    const next: Record<string, Readonly<Record<string, unknown>>> = {};
-    for (const step of steps) {
-      const { [step]: _, ...earlier } = known;
-      const parsed = parse(step, earlier);
-      if (parsed.ok) next[step] = parsed.values;
-    }
+    const values = Object.fromEntries(Object.entries(known).map(([step, parsed]) => [step, parsed.values]));
+    const next = Object.fromEntries(
+      steps.map((step) => {
+        const { [step]: _, ...earlier } = values;
+        return [step, parse(step, earlier)] as const;
+      }),
+    );
     const settled = JSON.stringify(next) === JSON.stringify(known);
     known = next;
     if (settled) break;

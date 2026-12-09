@@ -146,11 +146,20 @@ pathInputs(flow, state);  // { details: { name: "Kim", isCompany: false }, conta
 
 ```ts
 await advance(flow, { from: "details", answers: { about: { … }, details: { … } } });
-// { ok: true, step: "ending", status: "active", values } | { ok: false, issues }
+// { ok: true, step: "ending", status: "active", values, dropped } | { ok: false, issues }
 ```
 
 - `from` is validated like `next` does, and its transitions are evaluated the same way.
 - Every other answered step counts as known, parsed by its schemas with hidden fields left out. There's no route to replay, so unanswered optional steps and cycles don't matter, unlike `run`.
+- A stored answer that doesn't parse on another step (`"12,5"` for a number, `"on"` for a boolean) counts as unanswered; the step's other answers still count. The same goes for fields its `validate` rejects. A step's `validate` only runs once all its visible fields parse.
+- An invalid answer to `from` returns `{ ok: false, issues }`. Pass `invalid: "unanswered"` to count it as unanswered too and route on the rest:
+
+  ```ts
+  const outcome = await advance(flow, { from: "details", answers, invalid: "unanswered" });
+  // outcome.dropped: [{ step: "about", field: "employees", issues: ["Expected number, received string"] }]
+  ```
+
+  `dropped` lists every stored answer that was left out, so a server can log it. Fields that were never answered aren't in it. Conditions on a step with dropped answers see those fields as missing, even if their schema requires them.
 - Answers from an abandoned branch count too: clear them (that's what `cleared` is for) or leave them out.
 - `advanceSync` is the synchronous version.
 
