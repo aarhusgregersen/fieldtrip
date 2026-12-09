@@ -113,28 +113,26 @@ describe("routesOf", () => {
     ["dead end without end: true", { start: "a", steps: { a: { next: ["b", "c"].map((to) => ({ to })) }, b: {}, c: { end: true } } }],
   ] as const)("lists the same routes as core's paths for %s", (_, definition) => {
     const flow = fromDefinition(structureOf(definition as Definition));
-    expect(routesOf(definition as Definition, { limit: 1000, budget: 1_000_000 })).toEqual({
-      routes: paths(flow),
-      more: false,
-      exhausted: false,
-    });
+    expect(routesOf(definition as Definition, 1000)).toEqual({ routes: paths(flow), more: false });
   });
 
   it("stops at the limit like core's paths", () => {
     const definition = complete(6, true);
-    const routes = routesOf(definition, { limit: 7, budget: 1_000_000 });
+    const routes = routesOf(definition, 7);
     expect(routes.routes).toEqual(paths(fromDefinition(definition), { limit: 7 }));
     expect(routes.more).toBe(true);
   });
 
-  it("gives up on routes that can never finish within its budget", () => {
+  it("stays fast when no route can finish", () => {
     const started = performance.now();
-    expect(routesOf(complete(12, false), { limit: pathLimit, budget: 50_000 })).toEqual({ routes: [], more: false, exhausted: true });
+    expect(routesOf(complete(30, false), pathLimit)).toEqual({ routes: [], more: false });
+    expect(evaluated(complete(30, false)).routes).toEqual({ routes: [], more: false });
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
-  it("is what evaluate reports for a flow that can't finish", () => {
-    expect(evaluated(complete(12, false)).routes?.exhausted).toBe(true);
+  it("leaves out routes into dead ends once the flow marks its end steps", () => {
+    const definition: Definition = { start: "a", steps: { a: { next: [{ to: "b" }, { to: "c" }] }, b: {}, c: { end: true } } };
+    expect(routesOf(definition, pathLimit).routes).toEqual([["a", "c"]]);
   });
 });
 

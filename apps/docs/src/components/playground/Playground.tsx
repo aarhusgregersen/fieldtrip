@@ -325,13 +325,11 @@ export default function Playground() {
             paths
             <span className="ftp-count">
               {routes &&
-                !routes.exhausted &&
                 `${routes.routes.length}${routes.more ? "+" : ""} route${routes.routes.length === 1 ? "" : "s"} to an end`}
             </span>
           </h2>
           {evaluation && !routes && <p className="ftp-muted">Routes appear once every transition points at a step that exists.</p>}
-          {routes?.exhausted && <p className="ftp-muted">Too many routes to list: the steps branch and loop into more combinations than is reasonable to walk.</p>}
-          {routes && !routes.exhausted && routes.routes.length === 0 && (
+          {routes && routes.routes.length === 0 && (
             <p className="ftp-muted">No route from the start reaches a step that ends the flow.</p>
           )}
           <ol className="ftp-list">

@@ -4,6 +4,8 @@ import {
   type ConditionDefinition,
   type DefinitionIssue,
   type FlowDefinition,
+  fromDefinition,
+  paths,
   type StepDefinition,
   type TransitionDefinition,
 } from "@fieldtripjs/core";
@@ -11,7 +13,6 @@ import {
 export type Definition = FlowDefinition<BuiltInField>;
 
 export const pathLimit = 50;
-export const routeBudget = 50_000;
 
 export interface Evaluation {
   readonly definition: Definition;
@@ -32,7 +33,7 @@ export function evaluate(text: string): EvaluationResult {
   if (shapeError) return { ok: false, message: shapeError };
   const definition = json as Definition;
   const issues = checkDefinition(definition);
-  const routes = routable(issues) ? routesOf(definition, { limit: pathLimit, budget: routeBudget }) : undefined;
+  const routes = routable(issues) ? routesOf(definition, pathLimit) : undefined;
   return { ok: true, value: { definition, issues, routes } };
 }
 
@@ -42,40 +43,26 @@ export function transitionsOf(step: StepDefinition<unknown>): readonly Transitio
 }
 
 const routable = (issues: readonly DefinitionIssue[]) =>
-  !issues.some((i) => i.kind === "unknown-start" || i.kind === "unknown-target");
+  !issues.some((i) => i.kind === "unknown-start" || i.kind === "unknown-target" || i.kind === "end-with-next");
 
 export interface Routes {
   readonly routes: readonly (readonly string[])[];
   readonly more: boolean;
-  readonly exhausted: boolean;
 }
 
-// Same routes, in the same order, as core's `paths`, but with a work budget: `paths` only stops after
-// `limit` finished routes, and routes that never finish can take exponential time to rule out.
-export function routesOf(definition: Definition, { limit, budget }: { limit: number; budget: number }): Routes {
-  const steps = new Map(Object.entries(definition.steps));
-  const targets = (name: string) => [...new Set(transitionsOf(steps.get(name) ?? {}).map((t) => t.to))];
-  const routes: string[][] = [];
-  let expansions = 0;
-
-  const stack: { route: string[]; next: Iterator<string> }[] = [];
-  const enter = (route: string[]) => {
-    expansions++;
-    const name = route.at(-1)!;
-    if (transitionsOf(steps.get(name) ?? {}).length === 0) routes.push(route);
-    else stack.push({ route, next: targets(name).values() });
+// Fields and conditions may still have errors, and `paths` only needs the structure, so it gets a copy without them.
+export function routesOf(definition: Definition, limit: number): Routes {
+  const structure: FlowDefinition<BuiltInField> = {
+    start: definition.start,
+    steps: Object.fromEntries(
+      Object.entries(definition.steps).map(([name, step]) => [
+        name,
+        { next: transitionsOf(step).map((t) => ({ to: t.to })), ...(step.end === undefined ? {} : { end: step.end }) },
+      ]),
+    ),
   };
-
-  enter([definition.start]);
-  while (stack.length > 0) {
-    if (routes.length > limit) return { routes: routes.slice(0, limit), more: true, exhausted: false };
-    if (expansions > budget) return { routes: [], more: false, exhausted: true };
-    const top = stack.at(-1)!;
-    const step = top.next.next();
-    if (step.done) stack.pop();
-    else if (!top.route.includes(step.value) && steps.has(step.value)) enter([...top.route, step.value]);
-  }
-  return { routes: routes.slice(0, limit), more: routes.length > limit, exhausted: false };
+  const found = paths(fromDefinition(structure), { limit: limit + 1 });
+  return { routes: found.slice(0, limit), more: found.length > limit };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
