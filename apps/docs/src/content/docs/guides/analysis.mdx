@@ -20,7 +20,7 @@ paths(onboarding);
 //  ["company", "useCase", "invite", "done"]]
 ```
 
-`paths` follows transitions only, so a step hidden by `visibleWhen` still appears on every path through it: the route that skips it isn't listed separately. Use it to check test coverage (plus one test per hidden step), to size a progress bar by the longest route, or to review a flow with someone who doesn't read code. `paths` stops after 1000 paths by default; pass `{ limit }` to change that.
+`paths` follows transitions only, so a step hidden by `visibleWhen` still appears on every path through it: the route that skips it isn't listed separately. Use it to check test coverage (plus one test per hidden step), to size a progress bar by the longest route, or to review a flow with someone who doesn't read code. Only routes that end the flow are listed: once a flow marks its [end steps](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps), a route into a dead end isn't one. `paths` stops after 1000 paths by default; pass `{ limit }` to change that.
 
 ## Problems
 
