@@ -119,6 +119,42 @@ describe("fromDefinition with built-in kinds", () => {
   });
 });
 
+describe("greaterThan and lessThan on text fields", () => {
+  const scored = (op: "greaterThan" | "lessThan", value: unknown): FlowDefinition<BuiltInField> => ({
+    start: "a",
+    steps: {
+      a: { fields: { score: { kind: "text" } }, next: [{ to: "match", when: [{ step: "a", field: "score", op, value }] }, { to: "other" }] },
+      match: {},
+      other: {},
+    },
+  });
+  const route = (op: "greaterThan" | "lessThan", value: unknown, score: unknown) =>
+    runSync(fromDefinition(scored(op, value)), { a: { score } }).path.at(-1);
+
+  it("read numeric answers as numbers", () => {
+    expect(route("greaterThan", 10, "50")).toBe("match");
+    expect(route("greaterThan", 10, " 50 ")).toBe("match");
+    expect(route("greaterThan", 10, "5")).toBe("other");
+    expect(route("lessThan", 10, "5")).toBe("match");
+    expect(route("greaterThan", "10", "50")).toBe("match");
+    expect(route("lessThan", "10", "50")).toBe("other");
+  });
+
+  it("don't match answers that aren't numbers", () => {
+    expect(route("lessThan", 10, "")).toBe("other");
+    expect(route("greaterThan", 10, "12,5")).toBe("other");
+    expect(route("greaterThan", 10, "abc")).toBe("other");
+  });
+
+  it("aren't flagged by checkDefinition, unless the value isn't a number", () => {
+    expect(checkDefinition(scored("greaterThan", 10))).toEqual([]);
+    expect(checkDefinition(scored("greaterThan", "10"))).toEqual([]);
+    expect(checkDefinition(scored("greaterThan", "ten")).map(({ kind, outcome }) => ({ kind, outcome }))).toEqual([
+      { kind: "invalid-value", outcome: "never" },
+    ]);
+  });
+});
+
 describe("condition values", () => {
   it("are parsed by the referenced field's schema", () => {
     const loose = {

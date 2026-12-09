@@ -218,6 +218,12 @@ Operators: `equals`, `notEquals`, `contains`, `greaterThan`, `lessThan`, `isChec
 
 A condition compares against the parsed answer, so its `value` is parsed by the same field schema: `greaterThan "18"` on a `number` field compares with `18`, which is what a builder UI or a database storing everything as text means. This applies to `equals`, `notEquals`, `greaterThan` and `lessThan`. A value the schema rejects (or an async schema) is compared as written; `contains` is always compared as written, since it's one item or substring rather than a whole answer.
 
+`greaterThan` and `lessThan` compare numbers. A string answer, or a string `value`, is read exactly like the `number` kind reads it: trimmed, then `Number(...)`, and it must be finite. So `greaterThan 10` matches a `text` or `choice` answer of `"50"` or `" 50 "`. A blank string is never `0`, and `"12,5"` or `"abc"` isn't a number, so the condition doesn't match. A `number` field compares exactly as before.
+
+This applies only to `greaterThan` and `lessThan`. `equals` and `notEquals` don't convert anything: they compare the answer with the `value` as the field's schema parses it, so on a `text` field `equals 50` is `equals "50"`, but on a field whose schema keeps strings as strings, `"50"` and `50` are different.
+
+> **Behaviour change:** before this, `greaterThan` and `lessThan` only matched when the answer was already a number, so on a `text` or `choice` field they never matched. Rules like that now match when the answer is numeric. Check them with `checkDefinition` before upgrading: a `greaterThan "10"` on a field without a number schema no longer warns, because `"10"` is now a number.
+
 ### Checking a definition
 
 `fromDefinition` throws on the first problem. `checkDefinition` collects all of them, each with its location, and adds the analysis — for a form builder showing errors next to what caused them, or an LLM writing definitions:
@@ -240,7 +246,7 @@ Besides `path` and an English `message`, each issue says what it is about, so a 
 | `outcome` | `"always"` or `"never"`: a condition that matches regardless of the answer (`never-answered`, `impossible-value`, unparseable `greaterThan`/`lessThan` values, unknown operators) |
 
 - **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
-- **Warnings** compile but probably don't do what was meant: the analysis above, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
+- **Warnings** compile but probably don't do what was meant: the analysis above, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`, `""` or `"12,5"`).
 - The analysis is skipped while the start step or a transition target doesn't exist.
 
 Because conditions are data, `checkDefinition` also checks them against the routes through the flow. A condition only sees answers from steps the user has already submitted on their way there; anything else is missing:

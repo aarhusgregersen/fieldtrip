@@ -14,6 +14,13 @@ type Decoded = { value: unknown } | { issue: string };
 const isBlank = (value: unknown) =>
   value === undefined || value === null || (typeof value === "string" && value.trim() === "");
 
+// Shared with greaterThan/lessThan, so a condition reads a numeric answer the same way the number kind does.
+export function parseNumber(value: unknown): number | undefined {
+  if (isBlank(value)) return undefined;
+  const number = typeof value === "string" ? Number(value.trim()) : value;
+  return typeof number === "number" && Number.isFinite(number) ? number : undefined;
+}
+
 const scalar = (value: unknown) => (typeof value === "number" || typeof value === "boolean" ? String(value) : value);
 
 // Answers arrive typed from a UI and as strings from a database or form post, so every kind accepts both.
@@ -25,8 +32,8 @@ const decoders: Record<FieldKind, (value: unknown, options: readonly string[]) =
   },
   number: (value) => {
     if (isBlank(value)) return { value: undefined };
-    const number = typeof value === "string" ? Number(value.trim()) : value;
-    return typeof number === "number" && Number.isFinite(number) ? { value: number } : { issue: "Expected a number" };
+    const number = parseNumber(value);
+    return number === undefined ? { issue: "Expected a number" } : { value: number };
   },
   boolean: (value) => {
     if (value === true || value === "true") return { value: true };

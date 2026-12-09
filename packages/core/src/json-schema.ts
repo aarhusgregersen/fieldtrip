@@ -24,7 +24,7 @@ export function definitionJsonSchema(field: JsonSchema = builtInFieldJsonSchema)
       condition: {
         type: "object",
         description:
-          "Compares an answer from a step against `value`. Only answers from steps already submitted on the user's path are known; anything else is undefined. For equals, notEquals, greaterThan and lessThan, `value` is read like an answer to the field, so \"18\" against a number field means 18.",
+          "Compares an answer from a step against `value`. Only answers from steps already submitted on the user's path are known; anything else is undefined. For equals, notEquals, greaterThan and lessThan, `value` is read like an answer to the field, so \"18\" against a number field means 18. greaterThan and lessThan then read a string answer or value as a number, like the number kind does (\"50\" is 50; \"\", \"12,5\" and \"abc\" aren't numbers and never match), so they work on text and choice fields too.",
         required: ["step", "field", "op"],
         additionalProperties: false,
         properties: {
@@ -33,7 +33,7 @@ export function definitionJsonSchema(field: JsonSchema = builtInFieldJsonSchema)
           op: { enum: operators },
           value: {
             description:
-              "Required for equals, notEquals, contains, greaterThan and lessThan; greaterThan and lessThan need a number (or a value the field reads as one). Ignored by the other operators.",
+              "Required for equals, notEquals, contains, greaterThan and lessThan; greaterThan and lessThan need a number or a numeric string such as \"10\". Ignored by the other operators.",
           },
         },
       },

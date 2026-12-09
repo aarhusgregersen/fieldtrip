@@ -103,7 +103,10 @@ describe("checkDefinition", () => {
 
     expect(warnings("in", [1])).toEqual([{ severity: "warning", kind: "unknown-operator", path: "op" }]);
     expect(warnings("equals")).toEqual([{ severity: "warning", kind: "invalid-value", path: "value" }]);
-    expect(warnings("greaterThan", "10")).toEqual([{ severity: "warning", kind: "invalid-value", path: "value" }]);
+    expect(warnings("greaterThan", "ten")).toEqual([{ severity: "warning", kind: "invalid-value", path: "value" }]);
+    expect(warnings("lessThan", "")).toEqual([{ severity: "warning", kind: "invalid-value", path: "value" }]);
+    expect(warnings("greaterThan", "12,5")).toEqual([{ severity: "warning", kind: "invalid-value", path: "value" }]);
+    expect(warnings("greaterThan", "10")).toEqual([]);
     expect(warnings("greaterThan", 10)).toEqual([]);
     expect(warnings("isEmpty")).toEqual([]);
   });
