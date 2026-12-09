@@ -294,4 +294,4 @@ If one app ends up loading both builds (say ESM in one place, CommonJS in anothe
 
 ## Status
 
-v0.4. Not yet: flow versioning/migration of in-flight state, live validation (`validateOn`), and using what `checkDefinition` knows about conditions to drop never-matching transitions from `analyze`.
+v0.5. Not yet: flow versioning/migration of in-flight state, live validation (`validateOn`), and using what `checkDefinition` knows about conditions to drop never-matching transitions from `analyze`.
