@@ -1,0 +1,119 @@
+---
+title: React
+description: Render a flow with your own components using @fieldtripjs/react.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+`@fieldtripjs/react` is headless: it holds the state and navigation, and you bring every component.
+
+<Tabs syncKey="pkg">
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @fieldtripjs/core @fieldtripjs/react
+    ```
+  </TabItem>
+  <TabItem label="npm">
+    ```sh
+    npm install @fieldtripjs/core @fieldtripjs/react
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @fieldtripjs/core @fieldtripjs/react
+    ```
+  </TabItem>
+</Tabs>
+
+It needs React 18 or newer. `@fieldtripjs/core` is a peer dependency, so your app and the bindings share one copy.
+
+## One component per step
+
+`createFlowContext` gives you a provider and a hook typed to your flow, so step components deep in the tree get the right field names:
+
+```tsx twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { createFlowContext } from "@fieldtripjs/react";
+
+const { FlowProvider, useFlowContext } = createFlowContext(onboarding);
+
+function CompanyStep() {
+  const { field } = useFlowContext();
+  const name = field("name");
+  //    ^?
+  return (
+    <label>
+      Company name
+      <input value={String(name.value ?? "")} onChange={(e) => name.onChange(e.target.value)} />
+      {name.issues[0] && <p role="alert">{name.issues[0]}</p>}
+    </label>
+  );
+}
+
+function Onboarding() {
+  const { step, next, back, canGoBack, isComplete, isPending } = useFlowContext();
+  if (isComplete) return <p>Thanks!</p>;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void next(); }}>
+      {step === "company" && <CompanyStep />}
+      {/* one component per step */}
+      <button type="button" onClick={back} disabled={!canGoBack}>Back</button>
+      <button type="submit" disabled={isPending}>Next</button>
+    </form>
+  );
+}
+
+export function App() {
+  return (
+    <FlowProvider>
+      <Onboarding />
+    </FlowProvider>
+  );
+}
+```
+
+`field("nme")` is a type error, and so is a field from another step.
+
+`useFlow(flow, options)` is the same controller without context, for a flow rendered in one component.
+
+## The controller
+
+| Property | What it is |
+|---|---|
+| `step` | The current step's name |
+| `field(name)` | `{ name, value, issues, visible, onChange }` for one field |
+| `next()` | Validates and moves on. Resolves to `true` if it moved. |
+| `back()` | Returns along the path taken |
+| `canGoBack`, `isComplete`, `isPending` | For buttons and spinners |
+| `canAdvance` | Whether the current step validates right now |
+| `issues` | Issues per field, from the last `next()` |
+| `visibleFields` | Fields to render, after [visibility rules](/fieldtrip/guides/visibility/) |
+| `values`, `inputs`, `state` | The result so far, the current step's raw inputs, and the whole state |
+| `path`, `forecast` | Where the user has been, and where they are expected to go |
+| `setInput(name, value)`, `setInputs(inputs, step?)` | Write inputs directly |
+| `reset()` | Start over |
+
+- `canAdvance` is for disabling a "Next" button. It doesn't touch `issues`: those still appear only after `next()`, so the user sees no errors before trying. A field whose schema turns async counts as passing, and `next()` decides.
+- `setInputs({ squareMeters: "120" }, "sqm")` writes to any step without moving the flow, e.g. to prefill later steps from an address lookup. Without a step it writes several fields to the current step at once. Only the current step's issues are cleared, and only for the fields written.
+- Writing to a step the user has already passed changes its inputs, not its values: `values` and `forecast` pick up the change once the user goes back and submits that step again.
+
+## Saving progress
+
+Pass `initialState` and `onChange` to resume a flow and save it as it changes:
+
+```tsx twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { restore } from "@fieldtripjs/core";
+import { useFlow } from "@fieldtripjs/react";
+
+function Onboarding() {
+  const saved = localStorage.getItem("onboarding");
+  const flow = useFlow(onboarding, {
+    ...(saved ? { initialState: restore(onboarding, saved) } : {}),
+    onChange: (state) => localStorage.setItem("onboarding", JSON.stringify(state)),
+  });
+  return <p>Step: {flow.step}</p>;
+}
+```

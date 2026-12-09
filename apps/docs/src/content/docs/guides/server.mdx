@@ -1,0 +1,52 @@
+---
+title: Saving answers on a server
+description: Store answers per step on a server and route without the client's state.
+---
+
+The simplest setup keeps the whole state on the client and sends the result at the end. Some apps instead save each page to a server as the user submits it. That gives the server two problems the client doesn't have:
+
+1. It must forget answers to fields that got hidden.
+2. It must decide where the user goes next without knowing the path they took.
+
+## What to save for a step
+
+`stepAnswers(flow, state, step?)` is what to store for a step (the current one by default):
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+import { start } from "@fieldtripjs/core";
+let state = start(onboarding);
+// ---cut---
+import { pathInputs, stepAnswers } from "@fieldtripjs/core";
+
+stepAnswers(onboarding, state);
+// { set: { name: "Acme", employees: "5" }, cleared: [] }
+
+pathInputs(onboarding, state);
+// { company: { name: "Acme", employees: "5" }, … } — visible inputs per step on the path
+```
+
+- `set` is the inputs of the step's visible fields.
+- `cleared` is the hidden fields that still hold a value. Their inputs stay in `state`, so they come back if the field is shown again, but the server should clear them or it keeps routing on a stale answer.
+
+## Deciding where a step leads
+
+`advance(flow, { from, answers })` decides where a step leads, given the answers stored per step:
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { advance } from "@fieldtripjs/core";
+
+const outcome = await advance(onboarding, {
+  from: "company",
+  answers: { company: { name: "Acme", employees: "50" } },
+});
+if (outcome.ok) outcome.step;
+//                      ^?
+```
+
+- `from` is validated like `next` does, and its transitions are evaluated the same way.
+- Every other answered step counts as known, parsed by its schemas with hidden fields left out. There's no route to replay, so unanswered optional steps and cycles don't matter, unlike [`run`](/fieldtrip/guides/testing/).
+- Answers from an abandoned branch count too: clear them (that's what `cleared` is for) or leave them out.
+- It returns `{ ok: true, step, status, values }` or `{ ok: false, issues }`. `advanceSync` is the synchronous version.

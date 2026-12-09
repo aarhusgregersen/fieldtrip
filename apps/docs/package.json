@@ -15,5 +15,9 @@
     "expressive-code-twoslash": "^0.6.2",
     "typescript": "^6.0.3",
     "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "react": "^19.3.0"
   }
 }

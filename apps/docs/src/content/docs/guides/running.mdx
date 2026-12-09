@@ -1,0 +1,116 @@
+---
+title: Running a flow
+description: Move a user through a flow with start, setInputs, next and back, and save their progress.
+---
+
+Every operation takes the flow and a state and returns a new state. There are no UI or framework assumptions: the same calls run in a browser, a server or a test.
+
+The examples use this onboarding flow:
+
+```text
+company ─┬─ employees > 20 ──────────────→ sales ──────────┐
+         └─→ useCase ─┬─ ecommerce → shopify ─→ invite ─→ done
+                      └──────────────────────→ invite ─┘
+```
+
+## Start, fill in, submit
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { start, setInputs, next } from "@fieldtripjs/core";
+
+let state = start(onboarding);
+state = setInputs(onboarding, state, { name: "Acme", employees: "5" });
+
+const outcome = await next(onboarding, state);
+if (!outcome.ok) outcome.issues;
+//                       ^?
+else state = outcome.state;
+```
+
+- `setInputs` stores raw input for the current step's fields. Field names from other steps are a type error.
+- `next` validates the current step. If it fails, you get the issues per field and the state doesn't move. If it passes, it picks the first matching transition and enters that step.
+- A terminal step is a page like any other. Submitting it with `next()` completes the flow: `state.status` becomes `"complete"`, and `back()` reopens it.
+
+## Going back
+
+`back(flow, state)` returns to the previous step **on the path the user actually took**. After `company → sales`, back from `sales` goes to `company`, not to whatever step comes before `sales` in the definition.
+
+Inputs are kept, so going back and forth never loses what the user typed.
+
+## The result
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+import { start } from "@fieldtripjs/core";
+let state = start(onboarding);
+// ---cut---
+import { result } from "@fieldtripjs/core";
+
+const values = result(onboarding, state);
+//    ^?
+```
+
+`result` contains only values from steps on the current path. If a user answered `shopify`, went back and chose `agency` instead, the store URL stays in the state's inputs — so it comes back if they change their mind — but never leaks into the result.
+
+## Prefilling other steps
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+import { start, setInputs } from "@fieldtripjs/core";
+let state = start(onboarding);
+// ---cut---
+state = setInputs(onboarding, state, { storeUrl: "https://acme.shop" }, "shopify");
+```
+
+Pass a step name to write to another step, e.g. to prefill it from a lookup. Writing to a step the user already passed only changes its inputs: the result changes once the user goes back and submits it again.
+
+## Saving and resuming
+
+State is plain JSON:
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+import { start } from "@fieldtripjs/core";
+let state = start(onboarding);
+declare const storage: { set(key: string, value: string): void; get(key: string): string };
+// ---cut---
+import { restore } from "@fieldtripjs/core";
+
+storage.set("onboarding", JSON.stringify(state));
+
+state = restore(onboarding, storage.get("onboarding"));
+```
+
+`restore` checks that the saved state fits the flow (its steps exist) and throws `FlowStateError` if not. It doesn't migrate states saved under an older version of the flow yet.
+
+## Expected route
+
+`path(state)` is where the user has been. `forecast(flow, state)` adds where they are expected to go, for a progress bar or "step 3 of 7":
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+import { start } from "@fieldtripjs/core";
+let state = start(onboarding);
+// ---cut---
+import { forecast, path } from "@fieldtripjs/core";
+
+path(state); //               ["company"]
+forecast(onboarding, state); // ["company", "useCase", "invite", "done"]
+```
+
+`forecast` moves forward from the current step using inputs that already parse — including inputs kept on later steps after going back — and takes the unconditional transition where a step isn't answered yet. Hidden steps are skipped against what is known so far. It stops early where every transition is conditional and the step is unanswered. It is synchronous; async fields count as unanswered.
+
+## Synchronous versions
+
+`next`, `validateStep` and `run` are async because a schema may be. When all of a flow's schemas are synchronous, `nextSync`, `validateStepSync` and `runSync` do the same without a promise, e.g. for render and `useState` initializers. They throw `FlowAsyncError` if a schema turns out to be async.
+
+## Errors
+
+| Error | Thrown when |
+|---|---|
+| `FlowDefinitionError` | The flow itself is invalid: unknown start step or transition target. |
+| `FlowStuckError` | No transition matches, or a hidden step has no unconditional transition to skip by. |
+| `FlowStateError` | `restore` gets a state that doesn't fit the flow. |
+| `FlowAsyncError` | A `…Sync` function meets an async schema. |

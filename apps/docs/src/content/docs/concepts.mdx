@@ -1,0 +1,60 @@
+---
+title: Core concepts
+description: Flows, state, path and result — the handful of ideas everything else builds on.
+---
+
+fieldtrip separates *what a flow is* from *where a user is in it*.
+
+```text
+Flow (definition)  +  FlowState (one user)  +  input
+        └──────────── next() ────────────┘
+                         ↓
+                  new FlowState
+```
+
+## Flow
+
+A flow is the map: its steps, the fields on each step, and the transitions between them. You create it once with [`defineFlow`](/fieldtrip/guides/defining-flows/) (in code) or [`fromDefinition`](/fieldtrip/runtime/definitions/) (from JSON), and it never changes while users move through it.
+
+Transitions point at their targets as data, even when the condition deciding between them is a function. That is what lets fieldtrip [list every path and find dead ends](/fieldtrip/guides/analysis/) without running anything.
+
+## State
+
+`FlowState` is one user's position in a flow, as a plain JSON object. Every operation takes a flow and a state and returns a new state:
+
+```text
+start(flow)                        → state
+setInputs(flow, state, inputs)     → state
+next(flow, state)                  → { ok, state } or { ok: false, issues }
+back(flow, state)                  → state
+```
+
+Nothing is stored inside the library. You keep the state wherever you like — React state, a database row, `localStorage` — and pass it back in.
+
+## Inputs and values
+
+Every field has two forms:
+
+| | What it is | Where it comes from |
+|---|---|---|
+| **Input** | What the user typed, unparsed (`"42"`) | `setInputs` |
+| **Value** | The parsed, validated result (`42`) | `next`, once the step's schema accepts it |
+
+Inputs are kept even when the user goes back or a field is hidden, so nothing they typed is lost. Values only exist for steps the user has submitted.
+
+## Path, forecast and result
+
+```text
+          path(state)             forecast(flow, state)
+   ┌───────────────────────┐  ┌──────────────────────────┐
+   company → useCase → [shopify] → invite → done
+                          ↑ current step
+```
+
+- **`path(state)`** — where the user has actually been. `back()` follows it, so going back through a branch returns the way the user came.
+- **`forecast(flow, state)`** — the path plus where they are expected to go, for progress bars.
+- **`result(flow, state)`** — the values from steps on the current path only. Answers from a branch the user abandoned never leak into the result.
+
+## Schemas
+
+Fields are [Standard Schema](https://standardschema.dev) validators: Zod, Valibot, ArkType and others all work, and core has no dependencies of its own. A schema both validates the input and decides the value's type, which is how conditions get typed. Flows built from JSON can use [built-in field kinds](/fieldtrip/runtime/definitions/#field-kinds) instead.

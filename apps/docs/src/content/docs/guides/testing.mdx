@@ -1,0 +1,40 @@
+---
+title: Testing without a browser
+description: Test every branch of a flow as a plain unit test with run.
+---
+
+Your flow's business logic is data and functions, so you can test it without React, a DOM, Playwright or a network.
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+declare function expect(value: unknown): { toEqual(expected: unknown): void };
+// ---cut---
+import { run } from "@fieldtripjs/core";
+
+const outcome = await run(onboarding, {
+  company: { name: "Acme", employees: 3 },
+  useCase: { useCase: "ecommerce" },
+  shopify: { storeUrl: "https://acme.shop" },
+  invite: {},
+});
+
+expect(outcome.path).toEqual(["company", "useCase", "shopify", "invite", "done"]);
+expect(outcome.status).toEqual("complete");
+```
+
+`run` starts the flow and submits each step with its answers in turn, the same way `next` would. The outcome has:
+
+| Property | Meaning |
+|---|---|
+| `status` | `"complete"`, `"unanswered"` (stopped at a step with no answers), `"invalid"` (with `issues`), or `"looped"` |
+| `path` | The steps it went through |
+| `values` | The result, as `result()` would return it |
+| `state` | The final state, if you want to keep going |
+
+## Details
+
+- A step counts as unanswered only when its answers are `undefined`. If your UI treats `""`, `[]` or `false` as empty, leave such steps out when building answers, so the status is `"unanswered"` rather than `"invalid"`.
+- Answers for unknown steps or fields throw. Answers built with dynamic keys typecheck loosely, and a typo would otherwise be silently ignored.
+- Answers that go round a cycle forever (e.g. "edit again?" answered yes) stop with `"looped"` instead of hanging. A step may be visited more than once: it counts as a loop only when a step is reached with the same answers known as on an earlier visit, so `path` shows the repeated lap.
+- Steps without fields, like a final `done: {}`, are submitted for you, so you don't need to list them.
+- `runSync` is the synchronous version.

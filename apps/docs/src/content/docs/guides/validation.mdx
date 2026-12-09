@@ -1,0 +1,32 @@
+---
+title: Rules across fields and steps
+description: Validate a step against its other fields and earlier answers with validate.
+---
+
+A field's schema is fixed, so it can't depend on another field or an earlier answer. For those rules, give the step a `validate` function:
+
+```ts twoslash
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+// ---cut---
+defineFlow({
+  start: "audience",
+  steps: {
+    audience: { fields: { kind: z.enum(["private", "business"]) }, next: "frequency" },
+    frequency: {
+      fields: { every: z.enum(["week", "month", "daily"]) },
+      validate: (v, all) =>
+        v.every === "daily" && all.audience?.kind !== "business" ? { every: ["Only for businesses"] } : undefined,
+      next: "done",
+    },
+    done: {},
+  },
+});
+```
+
+- `validate` runs only once every visible field on the step parses, so `v` is fully typed.
+- It sees the step's values and the values of every earlier step.
+- It returns issues per field, typed to the step's field names, or `undefined` when everything is fine.
+- `next` returns those issues exactly like schema issues, and doesn't move.
+
+This keeps one step shared between branches instead of a copy per branch.

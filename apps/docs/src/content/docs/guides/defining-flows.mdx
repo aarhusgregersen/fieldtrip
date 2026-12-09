@@ -1,0 +1,107 @@
+---
+title: Defining flows
+description: Steps, fields, transitions and typed conditions with defineFlow.
+---
+
+`defineFlow` takes a start step and a map of steps. Each step has fields and says where it goes next.
+
+```ts twoslash
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+
+const onboarding = defineFlow({
+  start: "company",
+  steps: {
+    company: {
+      fields: { name: z.string().min(1), employees: z.coerce.number().int().positive() },
+      next: [{ to: "sales", when: (v) => v.employees > 20 }, { to: "useCase" }],
+    },
+    useCase: {
+      fields: { useCase: z.enum(["ecommerce", "agency", "saas"]) },
+      next: [{ to: "shopify", when: (v) => v.useCase === "ecommerce" }, { to: "invite" }],
+    },
+    shopify: { fields: { storeUrl: z.url() }, next: "invite" },
+    sales: { fields: { phone: z.string().min(8) }, next: "done" },
+    invite: { fields: { emails: z.array(z.email()).default([]) }, next: "done" },
+    done: {},
+  },
+});
+```
+
+## Steps and fields
+
+- **Fields** are a map from field name to a [Standard Schema](https://standardschema.dev) validator. The schema parses the user's input into a value, and its output type becomes the field's type everywhere.
+- A step without fields is fine, like `done: {}` above.
+- **`id`** is optional. Give a flow one if you store states for several flows side by side.
+
+## Transitions
+
+`next` is one of:
+
+| Form | Meaning |
+|---|---|
+| `next: "billing"` | Always go to `billing`. |
+| `next: [{ to, when }, …, { to }]` | Go to the first transition whose `when` returns true. A transition without `when` always matches, so put the fallback last. |
+| *(missing)* | Terminal step: the last page, e.g. a summary. Submitting it completes the flow. A flow may have several, e.g. `approved` and `manualReview`. |
+
+If no transition matches, `next` throws `FlowStuckError`. [`analyze`](/fieldtrip/guides/analysis/) warns about steps that can get stuck (`no-fallback`) before that happens.
+
+## Typed conditions
+
+A condition gets two arguments:
+
+- `v` — the current step's parsed values.
+- `all` — the parsed values of every step in the flow.
+
+```ts twoslash
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+// ---cut---
+defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+    customer: {
+      fields: { kind: z.enum(["person", "company"]) },
+      next: [
+        { to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" },
+        //                  ^?
+        { to: "done" },
+      ],
+    },
+    vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+    done: {},
+  },
+});
+```
+
+Every step in `all` is optional, because only steps on the path the user actually took have values. The compiler makes you handle that, with `?.`.
+
+Misspelled steps, fields and values are compile errors:
+
+```ts twoslash
+// @errors: 2367 2551
+import { z } from "zod";
+import { defineFlow } from "@fieldtripjs/core";
+// ---cut---
+defineFlow({
+  start: "country",
+  steps: {
+    country: { fields: { code: z.enum(["DK", "SE"]) }, next: "customer" },
+    customer: {
+      fields: { kind: z.enum(["person", "company"]) },
+      next: [
+        { to: "done", when: (_, all) => all.country?.code === "DKK" },
+        { to: "done", when: (_, all) => all.contry?.code === "DK" },
+      ],
+    },
+    done: {},
+  },
+});
+```
+
+## Why targets are data
+
+Conditions are functions, so fieldtrip can't look inside them. But *where* each transition can lead is written as data (`to: "vat"`), and that is enough to list every possible path, find unreachable steps and steps that can't finish. See [Analysis](/fieldtrip/guides/analysis/).
+
+When conditions need to be data too — because end users build the flow — use [`fromDefinition`](/fieldtrip/runtime/definitions/).

@@ -1,0 +1,59 @@
+---
+title: Checking definitions
+description: Find every problem in a JSON flow definition, with its location — for builder UIs and LLM-generated flows.
+---
+
+`fromDefinition` throws on the first problem. `checkDefinition` collects all of them, each with a path to where it is, and adds the [analysis](/fieldtrip/guides/analysis/):
+
+```ts twoslash
+import type { FlowDefinition } from "@fieldtripjs/core";
+declare const definition: FlowDefinition<unknown>;
+// ---cut---
+import { checkDefinition } from "@fieldtripjs/core";
+
+checkDefinition(definition);
+// [{ severity: "error", kind: "unknown-field", path: ["steps", "customer", "next", 0, "when", 0, "field"],
+//    message: 'Condition on step "customer" refers to unknown field "customer.knd"' },
+//  { severity: "warning", kind: "no-fallback", path: ["steps", "vat", "next"], message: "..." }]
+```
+
+- **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
+- **Warnings** compile but probably don't do what was meant: the analysis, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
+- The analysis is skipped while the start step or a transition target doesn't exist.
+
+## Conditions against routes
+
+Because conditions are data, `checkDefinition` also checks them against the routes through the flow. A condition only sees answers from steps the user has already submitted on the way there; anything else is missing.
+
+| Kind | Example |
+|---|---|
+| `never-answered` | A condition on a step that comes later, or a step's `visibleWhen` reading its own fields. The answer is always missing. |
+| `maybe-unanswered` | `company.type notEquals "ngo"` on a step that people who never saw `company` also reach. `notEquals`, `isNotChecked` and `isEmpty` match a missing answer, so it is true for all of them. Also reported when the step can be skipped or the field hidden. |
+| `impossible-value` | `equals "compnay"` on a choice of `person`/`company`. The value is run through the field's schema; if the schema rejects it, no answer can ever equal it. |
+
+`impossible-value` needs built-in fields or the `schema` option, and runs each compared value through its field's schema. An async schema is called too (its result is ignored), so avoid schemas with side effects there.
+
+## Generating definitions with an LLM
+
+`definitionJsonSchema()` describes the definition format as JSON Schema, with the built-in field kinds. If you use the `schema` option, pass your own field schema: `definitionJsonSchema(fieldSchema)`.
+
+Use it as a tool's input schema, to validate input before `checkDefinition`, or to tell an LLM what to produce. Together they make a loop:
+
+```ts twoslash
+import type { DefinitionIssue, FlowDefinition, JsonSchema } from "@fieldtripjs/core";
+declare const prompt: string;
+declare const llm: {
+  generate(options: { prompt: string; schema?: JsonSchema; previous?: unknown; fix?: DefinitionIssue[] }): Promise<FlowDefinition<unknown>>;
+};
+// ---cut---
+import { checkDefinition, definitionJsonSchema } from "@fieldtripjs/core";
+
+let definition = await llm.generate({ prompt, schema: definitionJsonSchema() });
+for (let attempt = 0; attempt < 3; attempt++) {
+  const issues = checkDefinition(definition);
+  if (issues.length === 0) break;
+  definition = await llm.generate({ prompt, previous: definition, fix: issues });
+}
+```
+
+Steps and fields are maps keyed by name, which strict structured-output modes don't accept. Validate the output rather than relying on the model to follow the schema.
