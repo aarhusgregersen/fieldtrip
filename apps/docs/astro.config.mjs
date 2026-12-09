@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import react from "@astrojs/react";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import ecTwoSlash from "expressive-code-twoslash";
@@ -17,6 +19,10 @@ export default defineConfig({
             twoslashOptions: {
               compilerOptions: {
                 strict: true,
+                jsx: 4,
+                target: 9,
+                module: 99,
+                moduleResolution: 100,
                 exactOptionalPropertyTypes: true,
                 noUncheckedIndexedAccess: true,
                 customConditions: ["@fieldtripjs/source"],
@@ -26,8 +32,31 @@ export default defineConfig({
         ],
       },
       sidebar: [
-        { label: "Start here", items: ["getting-started"] },
+        { label: "Start here", items: ["getting-started", "concepts"] },
+        { label: "Playground", link: "/playground/" },
+        {
+          label: "Guides",
+          items: [
+            "guides/defining-flows",
+            "guides/visibility",
+            "guides/validation",
+            "guides/running",
+            "guides/testing",
+            "guides/react",
+            "guides/server",
+            "guides/analysis",
+          ],
+        },
+        { label: "Flows from JSON", items: ["runtime/definitions", "runtime/checking"] },
+        { label: "Reference", items: ["reference/core", "reference/react", "reference/module-formats", "reference/status"] },
       ],
     }),
+    react(),
   ],
+  vite: {
+    // Core from source, so CI needn't build packages first; Astro's prerender build ignores `resolve.conditions`.
+    resolve: {
+      alias: { "@fieldtripjs/core": fileURLToPath(new URL("../../packages/core/src/index.ts", import.meta.url)) },
+    },
+  },
 });

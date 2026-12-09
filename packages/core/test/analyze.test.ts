@@ -12,6 +12,42 @@ describe("analyze", () => {
     ]);
   });
 
+  it("leaves out routes into dead ends once a flow marks its end steps", () => {
+    const flow = defineFlow({
+      start: "a",
+      steps: {
+        a: { next: [{ to: "forgotten", when: () => false }, { to: "done" }] },
+        forgotten: {},
+        done: { end: true },
+      },
+    });
+    expect(paths(flow)).toEqual([["a", "done"]]);
+  });
+
+  it("stays fast when no route can finish", () => {
+    const names = Array.from({ length: 30 }, (_, i) => `s${i}`);
+    const steps = Object.fromEntries(
+      names.map((name) => [name, { next: names.filter((n) => n !== name).map((to) => ({ to, when: () => true })) }]),
+    );
+    const flow = defineFlow({ start: "s0", steps } as never);
+    const started = performance.now();
+    expect(paths(flow)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("only explores branches that can still reach an end", () => {
+    const names = Array.from({ length: 30 }, (_, i) => `s${i}`);
+    const steps: Record<string, unknown> = Object.fromEntries(
+      names.map((name) => [name, { next: names.filter((n) => n !== name).map((to) => ({ to, when: () => true })) }]),
+    );
+    steps.s0 = { next: [{ to: "done", when: () => true }, ...names.slice(1).map((to) => ({ to, when: () => true }))] };
+    steps.done = {};
+    const flow = defineFlow({ start: "s0", steps } as never);
+    const started = performance.now();
+    expect(paths(flow)).toEqual([["s0", "done"]]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("finds nothing wrong with a well-formed flow", () => {
     expect(analyze(onboarding)).toEqual([]);
   });

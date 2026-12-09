@@ -5,15 +5,27 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview"
+    "preview": "astro preview",
+    "test": "vitest run",
+    "typecheck": "astro sync && tsc --noEmit"
   },
   "dependencies": {
+    "@astrojs/react": "^7.1.9",
     "@astrojs/starlight": "^0.43.2",
+    "@dagrejs/dagre": "^3.1.4",
     "@fieldtripjs/core": "workspace:*",
     "@fieldtripjs/react": "workspace:*",
+    "@xyflow/react": "^13.0.3",
     "astro": "^7.4.14",
     "expressive-code-twoslash": "^0.6.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
     "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "vitest": "^5.1.2"
   }
 }

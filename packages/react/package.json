@@ -1,6 +1,6 @@
 {
   "name": "@fieldtripjs/react",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Headless React bindings for @fieldtripjs/core.",
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "url": "git+https://github.com/aarhusgregersen/fieldtrip.git",
     "directory": "packages/react"
   },
-  "homepage": "https://github.com/aarhusgregersen/fieldtrip#readme",
+  "homepage": "https://aarhusgregersen.github.io/fieldtrip/",
   "main": "./dist/cjs/index.js",
   "module": "./dist/index.js",
   "types": "./dist/cjs/index.d.ts",
