@@ -11,6 +11,7 @@ type FieldsOf<F> = F extends Fields ? (string extends keyof F ? {} : F) : {};
 type In<X> = X extends StandardSchemaV1 ? StandardSchemaV1.InferInput<X> : never;
 type Out<X> = X extends StandardSchemaV1 ? StandardSchemaV1.InferOutput<X> : never;
 type Simplify<T> = { [K in keyof T]: T[K] } & {};
+type Context<T> = Simplify<NoInfer<T>>;
 
 export interface Conditional {
   readonly "~conditional": true;
@@ -39,14 +40,14 @@ export type FieldValues<F> = Simplify<
 >;
 
 // Every step is optional: only steps on the path the user actually took have values.
-export type ValuesOf<S extends FlowShape> = { readonly [P in keyof S]?: FieldValues<S[P]> };
+export type ValuesOf<S extends FlowShape> = Simplify<{ readonly [P in keyof S]?: FieldValues<S[P]> }>;
 
 export interface Transition<V = any, A = any, T extends string = string> {
   readonly to: T;
   readonly when?: (values: V, all: A) => boolean;
 }
 
-export type FieldVisibility<V = any, A = any> = (values: Partial<V>, all: A) => boolean;
+export type FieldVisibility<V = any, A = any> = (values: { [K in keyof V]?: V[K] }, all: A) => boolean;
 
 export type StepIssues<F = any> = { readonly [K in keyof FieldsOf<F>]?: readonly string[] };
 
@@ -56,15 +57,15 @@ export type StepValidator<V = any, A = any, F = any> = (values: V, all: A) => St
 export interface StepConfig<F, S extends FlowShape> {
   readonly fields?: F & Fields;
   // A hidden step is skipped, following its unconditional transition.
-  readonly visibleWhen?: (all: NoInfer<ValuesOf<S>>) => boolean;
+  readonly visibleWhen?: (all: Context<ValuesOf<S>>) => boolean;
   // `{}` would skip excess-property checks, so steps without conditional fields get a map nothing fits.
   readonly fieldsVisibleWhen?: [ConditionalKeys<F>] extends [never]
     ? Readonly<Record<string, never>>
-    : { readonly [K in ConditionalKeys<F>]: FieldVisibility<NoInfer<FieldValues<F>>, NoInfer<ValuesOf<S>>> };
-  readonly validate?: StepValidator<NoInfer<FieldValues<F>>, NoInfer<ValuesOf<S>>, NoInfer<F>>;
+    : { readonly [K in ConditionalKeys<F>]: FieldVisibility<Context<FieldValues<F>>, Context<ValuesOf<S>>> };
+  readonly validate?: StepValidator<Context<FieldValues<F>>, Context<ValuesOf<S>>, NoInfer<F>>;
   readonly next?:
     | NoInfer<keyof S & string>
-    | readonly Transition<NoInfer<FieldValues<F>>, NoInfer<ValuesOf<S>>, NoInfer<keyof S & string>>[];
+    | readonly Transition<Context<FieldValues<F>>, Context<ValuesOf<S>>, NoInfer<keyof S & string>>[];
 }
 
 // NoInfer keeps S inferred from `fields` alone, so conditions can be typed against the whole flow.
