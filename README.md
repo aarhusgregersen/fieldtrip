@@ -2,7 +2,7 @@
 
 State machines for human input. Define multi-step flows — onboarding, applications, eligibility checks — as typed, testable, analyzable data instead of `if (step === ...)` scattered across components.
 
-**[Documentation](https://aarhusgregersen.github.io/fieldtrip/)** · [Getting started](https://aarhusgregersen.github.io/fieldtrip/getting-started/) · [Example](examples/react-onboarding)
+**[Documentation](https://aarhusgregersen.github.io/fieldtrip/)** · [Getting started](https://aarhusgregersen.github.io/fieldtrip/getting-started/) · [Playground](https://aarhusgregersen.github.io/fieldtrip/playground/) · [Example](examples/react-onboarding)
 
 ```sh
 pnpm add @fieldtripjs/core zod
