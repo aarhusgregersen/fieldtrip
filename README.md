@@ -156,7 +156,7 @@ await advance(flow, { from: "details", answers: { about: { … }, details: { …
 
   ```ts
   const outcome = await advance(flow, { from: "details", answers, invalid: "unanswered" });
-  // outcome.dropped: [{ step: "about", field: "employees", issues: ["Expected number, received string"] }]
+  // outcome.dropped: [{ step: "about", field: "employees", issues: ["Invalid input: expected number, received string"] }]
   ```
 
   `dropped` lists every stored answer that was left out, so a server can log it. Fields that were never answered aren't in it. Conditions on a step with dropped answers see those fields as missing, even if their schema requires them.
