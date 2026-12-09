@@ -54,7 +54,7 @@ if (!outcome.ok) outcome.issues;
 else state = outcome.state;
 ```
 
-- `setInputs` stores raw input for the current step's fields. Field names from other steps are a type error.
+- `setInputs` stores raw input for the current step's fields. Unknown field names are a type error, but a field from another step isn't: it lands on the current step. To write another step's fields, [pass its name](#prefilling-other-steps).
 - `next` validates the current step. If it fails, you get the issues per field and the state doesn't move. If it passes, it picks the first matching transition and enters that step.
 - A terminal step is a page like any other. Submitting it with `next()` completes the flow: `state.status` becomes `"complete"`, and `back()` reopens it.
 
@@ -135,7 +135,7 @@ forecast(onboarding, state); // ["company", "useCase", "invite", "done"]
 
 | Error | Thrown when |
 |---|---|
-| `FlowDefinitionError` | The flow itself is invalid: unknown start step or transition target. |
-| `FlowStuckError` | No transition matches, or a hidden step has no unconditional transition to skip by. |
-| `FlowStateError` | `restore` gets a state that doesn't fit the flow. |
+| `FlowDefinitionError` | The flow itself is invalid: unknown start step or transition target, or a step with both `end` and `next`. |
+| `FlowStuckError` | No transition matches, a hidden step has no unconditional transition to skip by, or a [dead end](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps) is reached. |
+| `FlowStateError` | `restore` gets a state that doesn't fit the flow, or `run`/`advance` get answers for unknown steps or fields. |
 | `FlowAsyncError` | A `…Sync` function meets an async schema. |

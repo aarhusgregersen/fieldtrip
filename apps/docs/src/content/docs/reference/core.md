@@ -56,9 +56,9 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 
 | Class | Thrown when |
 |---|---|
-| `FlowDefinitionError` | A flow or definition is invalid |
-| `FlowStuckError` | No transition matches, or a hidden step can't be skipped |
-| `FlowStateError` | `restore` gets a state that doesn't fit the flow |
+| `FlowDefinitionError` | A flow or definition is invalid, including a step with both `end` and `next` |
+| `FlowStuckError` | No transition matches, a hidden step can't be skipped, or a dead end is reached |
+| `FlowStateError` | `restore` gets a state that doesn't fit the flow, or `run`/`advance` get answers for unknown steps or fields |
 | `FlowAsyncError` | A `…Sync` function meets an async schema |
 
 ## Types

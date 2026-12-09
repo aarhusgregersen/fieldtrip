@@ -19,7 +19,7 @@ checkDefinition(definition);
 
 - **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
 - **Warnings** compile but probably don't do what was meant: the analysis, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
-- While the start step or a transition target doesn't exist, or a step has both `end` and `next`, only the errors are reported: the analysis and the [condition checks](#conditions-against-routes) are skipped until they are fixed. Fix errors first.
+- While the start step or a transition target doesn't exist, or a step has both `end` and `next`, the analysis and the [checks against routes](#conditions-against-routes) are skipped until it is fixed. Other errors and condition warnings are still reported. Fix errors first.
 
 ## Every kind
 

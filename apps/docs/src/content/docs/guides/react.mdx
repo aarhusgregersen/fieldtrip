@@ -98,7 +98,7 @@ export function App() {
 | `setInput(name, value)`, `setInputs(inputs, step?)` | Write inputs directly |
 | `reset()` | Start over |
 
-- `canAdvance` is for disabling a "Next" button. It doesn't touch `issues`: those still appear only after `next()`, so the user sees no errors before trying. A field whose schema turns async counts as passing, and `next()` decides.
+- `canAdvance` is for disabling a "Next" button. It doesn't touch `issues`: those still appear only after `next()`, so the user sees no errors before trying. If any visible field on the step has an async schema, `canAdvance` is `true` for the whole step and `next()` decides.
 - `setInputs({ squareMeters: "120" }, "sqm")` writes to any step without moving the flow, e.g. to prefill later steps from an address lookup. Without a step it writes several fields to the current step at once. Only the current step's issues are cleared, and only for the fields written.
 - Writing to a step the user has already passed changes its inputs, not its values: `values` and `forecast` pick up the change once the user goes back and submits that step again.
 

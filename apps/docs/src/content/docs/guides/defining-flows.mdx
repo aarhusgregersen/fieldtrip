@@ -77,7 +77,7 @@ By default every step without `next` ends the flow. Mark the steps that should w
 A condition gets two arguments:
 
 - `v` — the current step's parsed values.
-- `all` — the parsed values of every step in the flow.
+- `all` — the parsed values of every step on the path so far, typed with every step in the flow.
 
 ```ts twoslash
 import { z } from "zod";

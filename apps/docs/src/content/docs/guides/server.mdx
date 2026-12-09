@@ -16,8 +16,8 @@ The examples use the [onboarding flow](/fieldtrip/guides/running/#the-example-fl
 
 ```ts twoslash
 import { onboarding } from "./src/flows/onboarding";
-import { start } from "@fieldtripjs/core";
-let state = start(onboarding);
+import { setInputs, start } from "@fieldtripjs/core";
+let state = setInputs(onboarding, start(onboarding), { name: "Acme", employees: "5" });
 // ---cut---
 import { pathInputs, stepAnswers } from "@fieldtripjs/core";
 
@@ -51,4 +51,5 @@ if (outcome.ok) outcome.step;
 - `from` is validated like `next` does, and its transitions are evaluated the same way.
 - Every other answered step counts as known, parsed by its schemas with hidden fields left out. There's no route to replay, so unanswered optional steps and cycles don't matter, unlike [`run`](/fieldtrip/guides/testing/).
 - Answers from an abandoned branch count too: clear them (that's what `cleared` is for) or leave them out.
+- `advance` doesn't check a step's `visibleWhen`. If an answered step becomes hidden because an earlier answer changed, its answers still count: clear them too. `cleared` only covers hidden fields.
 - It returns `{ ok: true, step, status, values }` or `{ ok: false, issues }`. `advanceSync` is the synchronous version.
