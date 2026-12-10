@@ -81,6 +81,31 @@ A condition is `{ step, field, op, value? }`.
 - Conditions in one transition are ANDed. For OR, add separate transitions to the same target.
 - Operators: `equals`, `notEquals`, `contains`, `greaterThan`, `lessThan`, `isChecked`, `isNotChecked`, `isEmpty`, `isNotEmpty`.
 - A condition compares against the **parsed** answer, so its `value` is parsed by the same field schema: `greaterThan "18"` on a `number` field compares with `18`. That is what a builder UI, or a database storing everything as text, means. This applies to `equals`, `notEquals`, `greaterThan` and `lessThan`. A value the schema rejects (or an async schema) is compared as written. `contains` is always compared as written, since it's one item or substring rather than a whole answer.
+- `greaterThan` and `lessThan` compare numbers. A string answer, or a string `value`, is read exactly like the `number` kind reads it: trimmed, then `Number(...)`, and it must be finite. So they work on `text` and `choice` fields too. A blank string is never `0`, and `"12,5"` or `"abc"` isn't a number, so the condition doesn't match. A `number` field compares exactly as before.
+- Only `greaterThan` and `lessThan` convert. `equals` and `notEquals` compare the answer with the `value` as the field's schema parses it, so on a `text` field `equals 50` means `equals "50"`, but with a schema that keeps strings as strings, `"50"` and `50` differ.
+
+```ts twoslash
+import { fromDefinition, runSync } from "@fieldtripjs/core";
+
+const flow = fromDefinition({
+  start: "survey",
+  steps: {
+    survey: {
+      fields: { score: { kind: "text" } },
+      next: [{ to: "high", when: [{ step: "survey", field: "score", op: "greaterThan", value: 10 }] }, { to: "low" }],
+    },
+    high: {},
+    low: {},
+  },
+});
+
+runSync(flow, { survey: { score: " 50 " } }).path; // ["survey", "high"]
+runSync(flow, { survey: { score: "12,5" } }).path; // ["survey", "low"]
+```
+
+:::caution[Behaviour change]
+`greaterThan` and `lessThan` used to match only answers that were already numbers, so on a `text` or `choice` field they never matched. Those rules now match numeric answers. Run [`checkDefinition`](/fieldtrip/runtime/checking/) and review them when upgrading.
+:::
 
 ## Visibility
 

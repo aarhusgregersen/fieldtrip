@@ -1,6 +1,6 @@
 import { analyze, closure, type Diagnostic } from "./analyze.js";
 import { compileStep, type Fields, type Flow, FlowDefinitionError, type Transition, validateFlow } from "./define.js";
-import { type BuiltInField, builtInSchema, isBuiltInField } from "./fields.js";
+import { type BuiltInField, builtInSchema, isBuiltInField, parseNumber } from "./fields.js";
 import type { StandardSchemaV1 } from "./standard-schema.js";
 
 export const operators = [
@@ -180,9 +180,11 @@ export function matches(condition: ConditionDefinition, actual: unknown): boolea
       if (Array.isArray(actual)) return actual.some((item) => isEqual(item, expected));
       return typeof actual === "string" && typeof expected === "string" && actual.includes(expected);
     case "greaterThan":
-      return typeof actual === "number" && typeof expected === "number" && actual > expected;
-    case "lessThan":
-      return typeof actual === "number" && typeof expected === "number" && actual < expected;
+    case "lessThan": {
+      const [a, b] = [parseNumber(actual), parseNumber(expected)];
+      if (a === undefined || b === undefined) return false;
+      return condition.op === "greaterThan" ? a > b : a < b;
+    }
     case "isChecked":
       return actual === true;
     case "isNotChecked":
@@ -334,7 +336,7 @@ function conditionIssues<FD>(
   } else if (comparing.has(c.op) && c.value === undefined) {
     const { path, about } = of("value");
     issues.push(warning("invalid-value", path, `Operator "${c.op}" needs a value to compare with`, about));
-  } else if (numeric.has(c.op) && typeof expected(c, schemas) !== "number") {
+  } else if (numeric.has(c.op) && parseNumber(expected(c, schemas)) === undefined) {
     const { path, about } = of("value");
     issues.push(
       warning(

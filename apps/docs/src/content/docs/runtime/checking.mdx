@@ -18,7 +18,7 @@ checkDefinition(definition);
 ```
 
 - **Errors** are what `fromDefinition` rejects: unknown steps and fields, malformed built-in fields (`choice` without `options`), and fields your `schema` mapper throws on. Without `schema`, fields that don't have a `kind` aren't checked.
-- **Warnings** compile but probably don't do what was meant: the analysis, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`).
+- **Warnings** compile but probably don't do what was meant: the analysis, unknown operators, and comparisons that can never match (`greaterThan` against `"ten"`, `""` or `"12,5"`).
 - While the start step or a transition target doesn't exist, or a step has both `end` and `next`, the analysis and the [checks against routes](#conditions-against-routes) are skipped until it is fixed. Other errors and condition warnings are still reported. Fix errors first.
 
 ## Every kind
@@ -29,7 +29,7 @@ checkDefinition(definition);
 | `invalid-field` | error | A field description its schema mapper rejects, e.g. `choice` without `options` |
 | `end-with-next` | error | A step has both `end: true` and `next` |
 | `unknown-operator` | warning | Never matches |
-| `invalid-value` | warning | A missing comparison value, or `greaterThan`/`lessThan` against something that isn't a number |
+| `invalid-value` | warning | A missing comparison value, or `greaterThan`/`lessThan` against something that isn't a number or a numeric string |
 | `never-answered`, `maybe-unanswered`, `impossible-value` | warning | See [conditions against routes](#conditions-against-routes) |
 | `unreachable`, `no-fallback`, `dead-transition`, `cannot-finish`, `dead-end` | warning | The [analysis](/fieldtrip/guides/analysis/#problems) |
 
