@@ -52,4 +52,31 @@ if (outcome.ok) outcome.step;
 - Every other answered step counts as known, parsed by its schemas with hidden fields left out. There's no route to replay, so unanswered optional steps and cycles don't matter, unlike [`run`](/fieldtrip/guides/testing/).
 - Answers from an abandoned branch count too: clear them (that's what `cleared` is for) or leave them out.
 - `advance` doesn't check a step's `visibleWhen`. If an answered step becomes hidden because an earlier answer changed, its answers still count: clear them too. `cleared` only covers hidden fields.
-- It returns `{ ok: true, step, status, values }` or `{ ok: false, issues }`. `advanceSync` is the synchronous version.
+- It returns `{ ok: true, step, status, values, dropped }` or `{ ok: false, issues }`. `advanceSync` is the synchronous version.
+
+## Answers that don't parse
+
+Stored answers come from browsers, imports and older versions of a flow, so some of them won't parse, e.g. `"12,5"` for a number or `"on"` for a boolean.
+
+On any step other than `from`, such an answer counts as unanswered, and the step's other answers still count. The same goes for fields the step's `validate` rejects; `validate` only runs once all the step's visible fields parse.
+
+An invalid answer to `from` returns `{ ok: false, issues }`, the way `next` would. A server that can't send the user back to fix it can pass `invalid: "unanswered"` to leave it out too and route on the rest:
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { advanceSync } from "@fieldtripjs/core";
+
+const outcome = advanceSync(onboarding, {
+  from: "company",
+  answers: { company: { name: "Acme", employees: "12,5" } },
+  invalid: "unanswered",
+});
+// { ok: true, step: "useCase", values: { company: { name: "Acme" } },
+//   dropped: [{ step: "company", field: "employees", issues: ["Invalid input: expected number, received NaN"] }], … }
+if (outcome.ok) outcome.dropped;
+//                      ^?
+```
+
+- `dropped` lists every stored answer that was left out, on any step, so the server can log it. Fields that were never answered aren't in it.
+- Conditions see a dropped field as missing, even when its schema requires it: in the example, `v.employees > 20` compares `undefined` and the flow goes to `useCase`.

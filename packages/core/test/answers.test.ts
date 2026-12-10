@@ -3,8 +3,10 @@ import { z } from "zod";
 import {
   advance,
   advanceSync,
+  type Answers,
   conditional,
   defineFlow,
+  type DroppedAnswer,
   FlowAsyncError,
   FlowStateError,
   next,
@@ -24,6 +26,7 @@ describe("advance", () => {
       step: "shopify",
       status: "active",
       values: { company: { name: "Acme", employees: 3 }, useCase: { useCase: "ecommerce" } },
+      dropped: [],
     });
     expect(advanceSync(onboarding, { from: "company", answers: { company: { name: "Acme", employees: 300 } } })).toMatchObject({
       ok: true,
@@ -97,6 +100,106 @@ describe("advance", () => {
       issues: { code: ["Wrong code"] },
     });
     expect(() => advanceSync(flow, { from: "a", answers: { a: { show: true, code: "ok" } } })).toThrow(FlowAsyncError);
+  });
+
+  describe("answers that don't parse", () => {
+    const quote = defineFlow({
+      start: "size",
+      steps: {
+        size: { fields: { area: z.number(), floors: z.number(), garage: z.boolean() }, next: "extras" },
+        extras: {
+          fields: { solar: z.boolean(), kw: z.number() },
+          next: [
+            { to: "large", when: (_, all) => (all.size?.area ?? 0) > 100 },
+            { to: "garage", when: (_, all) => all.size?.garage === true },
+            { to: "done" },
+          ],
+        },
+        large: {},
+        garage: {},
+        done: {},
+      },
+    });
+    // Stored answers come from browsers, imports and older versions, so they needn't match the input types.
+    const stored = (answers: Record<string, Record<string, unknown>>) => answers as Answers<typeof quote>;
+
+    it("keeps the other answers of an earlier step and counts the bad one as unanswered", () => {
+      const outcome = advanceSync(quote, {
+        from: "extras",
+        answers: stored({ size: { area: 150, floors: "two", garage: true }, extras: { solar: true, kw: 5 } }),
+      });
+      expect(outcome).toEqual({
+        ok: true,
+        step: "large",
+        status: "active",
+        values: { size: { area: 150, garage: true }, extras: { solar: true, kw: 5 } },
+        dropped: [{ step: "size", field: "floors", issues: [expect.any(String)] }],
+      });
+    });
+
+    it("doesn't report fields of an earlier step that were never answered", () => {
+      expect(advanceSync(quote, { from: "extras", answers: { size: { garage: true }, extras: { solar: true, kw: 5 } } })).toMatchObject({
+        step: "garage",
+        values: { size: { garage: true } },
+        dropped: [],
+      });
+    });
+
+    it("drops the fields an earlier step's validate rejects", () => {
+      const flow = defineFlow({
+        start: "a",
+        steps: {
+          a: {
+            fields: { min: z.number(), max: z.number(), label: z.string() },
+            validate: (v) => (v.max < v.min ? { max: ["Below min"] } : {}),
+            next: "b",
+          },
+          b: { fields: { ok: z.boolean() }, next: [{ to: "labelled", when: (_, all) => all.a?.label === "x" }, { to: "done" }] },
+          labelled: {},
+          done: {},
+        },
+      });
+
+      expect(advanceSync(flow, { from: "b", answers: { a: { min: 5, max: 1, label: "x" }, b: { ok: true } } })).toMatchObject({
+        step: "labelled",
+        values: { a: { min: 5, label: "x" } },
+        dropped: [{ step: "a", field: "max", issues: ["Below min"] }],
+      });
+    });
+
+    it("rejects them on the step it advances from by default", () => {
+      const answers = stored({ size: { area: 150, floors: 2, garage: true }, extras: { solar: "on", kw: 5 } });
+      expect(advanceSync(quote, { from: "extras", answers })).toEqual({ ok: false, issues: { solar: [expect.any(String)] } });
+      expect(advanceSync(quote, { from: "extras", answers, invalid: "reject" })).toMatchObject({ ok: false });
+    });
+
+    it("counts them as unanswered on the step it advances from when asked to, and reports them", async () => {
+      const answers = stored({ size: { area: "12,5", floors: 2, garage: "on" }, extras: { solar: "on", kw: 5 } });
+      const expected = {
+        ok: true,
+        step: "done",
+        status: "active",
+        values: { size: { floors: 2 }, extras: { kw: 5 } },
+        dropped: [
+          { step: "size", field: "area", issues: [expect.any(String)] },
+          { step: "size", field: "garage", issues: [expect.any(String)] },
+          { step: "extras", field: "solar", issues: [expect.any(String)] },
+        ],
+      };
+
+      expect(advanceSync(quote, { from: "extras", answers, invalid: "unanswered" })).toEqual(expected);
+      expect(await advance(quote, { from: "extras", answers, invalid: "unanswered" })).toEqual(expected);
+    });
+
+    it("types what was dropped", () => {
+      const outcome = advanceSync(quote, { from: "extras", answers: {}, invalid: "unanswered" });
+      if (outcome.ok) expectTypeOf(outcome.dropped).toEqualTypeOf<readonly DroppedAnswer<typeof quote>[]>();
+      expectTypeOf<DroppedAnswer<typeof quote>>().toEqualTypeOf<{
+        readonly step: "size" | "extras" | "large" | "garage" | "done";
+        readonly field: string;
+        readonly issues: readonly string[];
+      }>();
+    });
   });
 
   it("rejects unknown steps", () => {

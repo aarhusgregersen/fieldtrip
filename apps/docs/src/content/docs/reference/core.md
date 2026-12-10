@@ -41,7 +41,7 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 | `run`, `runSync` | `(flow, answers) → { status, path, values, state }`, plus `issues` when `status` is `"invalid"` | [Testing](/fieldtrip/guides/testing/) |
 | `stepAnswers` | `(flow, state, step?) → { set, cleared }` | [Saving answers on a server](/fieldtrip/guides/server/) |
 | `pathInputs` | `(flow, state) → inputs per step on the path` | [Saving answers on a server](/fieldtrip/guides/server/) |
-| `advance`, `advanceSync` | `(flow, { from, answers }) → { ok: true, step, status, values } \| { ok: false, issues }` | [Saving answers on a server](/fieldtrip/guides/server/#deciding-where-a-step-leads) |
+| `advance`, `advanceSync` | `(flow, { from, answers, invalid? }) → { ok: true, step, status, values, dropped } \| { ok: false, issues }` | [Saving answers on a server](/fieldtrip/guides/server/#deciding-where-a-step-leads) |
 
 ## Analysis
 
@@ -72,6 +72,7 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 | `StepInputs<FL, K>` | Raw inputs of one step |
 | `FieldIssues` | Issues per field name |
 | `NextResult<FL>`, `RunResult<FL>` | What `next` and `run` return |
+| `AdvanceInput<FL>`, `AdvanceResult<FL>`, `DroppedAnswer<FL>` | What `advance` takes and returns, and an answer it left out |
 | `Diagnostic<FL>`, `Edge<FL>` | What `analyze` and `edges` return |
 | `FlowDefinition`, `StepDefinition`, `TransitionDefinition`, `ConditionDefinition`, `Operator` | The JSON definition format |
 | `DefinitionIssue`, `DefinitionIssueKind` | What `checkDefinition` returns |

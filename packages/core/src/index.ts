@@ -54,6 +54,7 @@ export {
   stepAnswers,
   type AdvanceInput,
   type AdvanceResult,
+  type DroppedAnswer,
   type StepAnswers,
 } from "./answers.js";
 export type { StandardSchemaV1 } from "./standard-schema.js";
