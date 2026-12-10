@@ -79,8 +79,8 @@ Why this works:
 - `pnpm -r publish` skips private packages (root, `apps/docs`) and versions already on npm, and publishes core before react because react depends on it.
 - `prepack` builds each package, and pnpm rewrites `workspace:^` to a real range.
 - pnpm refuses to publish off `main` or with a dirty tree; that check is intended, don't suggest `--no-git-checks`.
-- npm may ask for a 2FA code; `--otp <code>` passes it directly.
-- Only tag packages that were published.
+- npm asks for 2FA on every package it publishes: pnpm prints "Authenticate your account at: <url>" with a QR code and waits. Press ENTER (or scan) and approve in the browser; nothing is published until then. A `npm whoami` that succeeds doesn't skip this step.
+- Only tag once `pnpm -r publish` printed "Published package …" for each package. Tags got pushed for 0.5.1 while the publish never went through.
 
 ## 5. Confirm
 
