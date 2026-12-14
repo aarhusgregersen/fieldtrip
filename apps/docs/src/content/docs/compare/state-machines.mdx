@@ -1,0 +1,96 @@
+---
+title: fieldtrip vs. state machine libraries
+sidebar:
+  label: Compared to state machines
+description: How fieldtrip relates to XState, Robot and hand-rolled step logic, and when to pick which.
+---
+
+fieldtrip is a state machine, but a narrow one. A general state machine library models *any* behaviour: a modal, a video player, a payment retry loop. fieldtrip only models one thing — a person answering questions, step by step — and builds in the parts every such flow needs.
+
+| | General state machine | fieldtrip |
+|---|---|---|
+| A state is | anything you name | a step with fields |
+| An event is | anything you send | the user submitting a step |
+| Context is | whatever you put in it | the answers, validated by each step's schema |
+| Going back | you model it | follows the route the user took |
+| The final data | you assemble it | `result()`, from the current route only |
+
+That narrowness is the trade. You give up modelling arbitrary behaviour; in return, validation, back navigation, hidden fields, progress and path analysis come without writing them.
+
+## XState
+
+[XState](https://stately.ai/docs/xstate) is the most complete state machine library for TypeScript: statecharts with nested and parallel states, actors, delayed transitions, invoked promises, and a visual editor.
+
+Here is the [checkout flow](/fieldtrip/) from the front page in XState v5:
+
+```ts
+import { assign, setup } from "xstate";
+
+type Country = "DK" | "SE" | "US";
+type Kind = "person" | "company";
+
+const checkout = setup({
+  types: {
+    context: {} as { country?: Country; kind?: Kind; cvr?: string },
+    events: {} as
+      | { type: "submitCountry"; code: Country }
+      | { type: "submitCustomer"; kind: Kind }
+      | { type: "submitVat"; cvr: string }
+      | { type: "back" },
+  },
+}).createMachine({
+  initial: "country",
+  context: {},
+  states: {
+    country: {
+      on: { submitCountry: { target: "customer", actions: assign({ country: ({ event }) => event.code }) } },
+    },
+    customer: {
+      on: {
+        submitCustomer: [
+          {
+            guard: ({ context, event }) => event.kind === "company" && context.country === "DK",
+            target: "vat",
+            actions: assign({ kind: ({ event }) => event.kind }),
+          },
+          { target: "done", actions: assign({ kind: ({ event }) => event.kind, cvr: undefined }) },
+        ],
+        back: "country",
+      },
+    },
+    vat: {
+      on: { submitVat: { target: "done", actions: assign({ cvr: ({ event }) => event.cvr }) }, back: "customer" },
+    },
+    done: { type: "final" },
+  },
+});
+```
+
+It works, and every piece of it is yours to write and keep right:
+
+- **Validation.** Nothing checks that a CVR number is 8 characters; that lives in your form layer, apart from the flow.
+- **Back.** Each `back` target is hardcoded. When two routes lead into a step, going back needs a history you keep yourself.
+- **Abandoned answers.** A company that changes its mind and becomes a person still has a `cvr` in context unless you clear it, as the `cvr: undefined` above does.
+- **Answers the user typed but didn't submit** are lost on back unless you store them separately.
+
+XState can enumerate paths too, with [`xstate/graph`](https://stately.ai/docs/graph): it runs the machine, so you supply sample event payloads to get past guards. fieldtrip's [`paths` and `analyze`](/fieldtrip/guides/analysis/) read the structure without running anything, and flows [built from JSON](/fieldtrip/runtime/checking/) get their conditions checked as well.
+
+**Pick XState** when the logic isn't a questionnaire: concurrent states, timers, retries, orchestrating services, or UI behaviour like a media player. **Pick fieldtrip** when a person answers questions and you need the answers, the route and the analysis.
+
+They also combine. A fieldtrip `FlowState` is plain JSON, so an XState machine can hold one in its context for the questionnaire part of a larger process.
+
+## Robot
+
+[Robot](https://thisrobot.life) is a small functional state machine library: states and transitions are built from functions like `state`, `transition`, `guard` and `reduce`. It is far lighter than XState, and on this topic it sits in the same place: a general finite state machine where fields, validation, back navigation and the shape of the collected data are up to you.
+
+**Pick Robot** for a small, general state machine where bundle size matters. **Pick fieldtrip** for the same reasons as above.
+
+## Hand-rolled steps
+
+Most multi-step forms start as a `step` variable and a `switch`, or a `useReducer`. That is fine for three fixed steps. It stops being fine once steps depend on earlier answers: the rules end up spread over components, and "which routes exist?" or "can anyone reach this step?" can only be answered by reading all of them.
+
+fieldtrip keeps the same model — a current step and the answers so far — but as data you can test and analyze. See [the problem](/fieldtrip/#the-problem) on the front page.
+
+## Stores are not state machines
+
+Zustand, Jotai, Redux and similar libraries hold state; they don't define which transitions are allowed. You can keep a fieldtrip `FlowState` in any of them, since it is plain JSON.
