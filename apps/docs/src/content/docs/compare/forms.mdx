@@ -1,0 +1,37 @@
+---
+title: fieldtrip vs. form and survey libraries
+sidebar:
+  label: Form and survey libraries
+description: How fieldtrip relates to SurveyJS and to multi-step forms built with react-hook-form, and when to pick which.
+---
+
+Form libraries handle the inputs on a page: their values, validation and errors. Survey libraries go further and render whole questionnaires from JSON. fieldtrip does neither of those things on its own. It decides *which step comes next*, and keeps that decision as data you can type, test and analyze.
+
+| | react-hook-form | SurveyJS | fieldtrip |
+|---|---|---|---|
+| Renders UI | no, you bind your inputs | yes, its own components | no, you bring every component |
+| Branching | your code | pages hidden or shown by string expressions | transitions between steps, typed from your schemas |
+| Back | your code | previous visible page | the route the user actually took |
+| List routes, find unreachable steps | no | no | [`paths` and `analyze`](/fieldtrip/guides/analysis/) |
+
+## react-hook-form
+
+[react-hook-form](https://react-hook-form.com) is the common choice for the fields themselves. For a multi-step form you either keep one `useForm` over all steps and validate each step's fields before moving on, or use one form per step and collect the answers in a store. Either way, the order of the steps, the conditions between them and back navigation live in your components.
+
+That is where fieldtrip fits in, and the two combine: let react-hook-form handle a step's inputs if you like, and hand the values to fieldtrip with `setInputs` from [`useFlow`](/fieldtrip/guides/react/). fieldtrip then validates the step with its schema and decides where to go.
+
+**Pick react-hook-form alone** for a single form, or a few steps in a fixed order. **Add fieldtrip** once steps depend on earlier answers.
+
+## SurveyJS
+
+[SurveyJS](https://surveyjs.io) renders complete surveys from a JSON model: pages of questions, with `visibleIf` expressions such as `"{kind} = 'company'"` to show or skip them. The form library is MIT licensed; the visual Survey Creator needs a commercial license.
+
+The two differ in where they put the effort:
+
+- **SurveyJS owns the UI.** You get finished question types, themes and a visual editor. fieldtrip is headless: your components, your design system.
+- **SurveyJS is a list of pages.** Branching means hiding pages along one list. fieldtrip flows are a graph: routes can split, rejoin and loop, and back follows the route the user took.
+- **SurveyJS conditions are strings.** A misspelled question name in an expression is found at runtime. In a fieldtrip flow defined in code it is a compile error, and a flow [from JSON](/fieldtrip/runtime/checking/) gets every condition checked against the routes that lead to it.
+
+**Pick SurveyJS** when you want a ready-made survey with a visual builder for non-developers, and its look fits your product. **Pick fieldtrip** when the flow is part of your own app, its UI is yours, and you want its routes typed, tested and analyzed.
+
+Building your own form builder? fieldtrip's [flows from JSON](/fieldtrip/runtime/definitions/) are made for that: the builder writes JSON, and [`checkDefinition`](/fieldtrip/runtime/checking/) tells it exactly what is wrong and where.

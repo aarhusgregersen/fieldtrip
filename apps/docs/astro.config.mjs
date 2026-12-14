@@ -32,7 +32,8 @@ export default defineConfig({
         ],
       },
       sidebar: [
-        { label: "Start here", items: ["getting-started", "concepts", "compare/state-machines"] },
+        { label: "Start here", items: ["getting-started", "concepts"] },
+        { label: "Compared to", items: ["compare/state-machines", "compare/forms"] },
         { label: "Playground", link: "/playground/" },
         {
           label: "Guides",
