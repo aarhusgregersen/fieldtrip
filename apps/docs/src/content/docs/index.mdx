@@ -4,7 +4,7 @@ description: State machines for human input. Typed, testable, analyzable multi-s
 template: splash
 hero:
   title: State machines for human input
-  tagline: Multi-step flows — onboarding, applications, eligibility checks — as typed, testable, analyzable data instead of if (step === ...) scattered across components.
+  tagline: Onboarding, applications, eligibility checks. Describe a multi-step flow once, as typed data, and get the running wizard, the tests and the map of every path from it.
   actions:
     - text: Get started
       link: getting-started/
@@ -19,7 +19,17 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid } from "@astrojs/starlight/components";
+import { Card, CardGrid, LinkButton, LinkCard, Steps } from "@astrojs/starlight/components";
+import LiveFlow from "../../components/home/LiveFlow.astro";
+
+<ul class="home-chips not-content">
+  <li>Zero dependencies</li>
+  <li>Any Standard Schema validator</li>
+  <li>State is plain JSON</li>
+  <li>Bring your own UI</li>
+</ul>
+
+<LiveFlow />
 
 ## The problem
 
@@ -31,30 +41,98 @@ if (state.companySize > 10 && state.country !== "US" && state.hasCRM && state.cr
 }
 ```
 
-Nobody can answer "which paths exist?", "can this step ever be reached?" or "why did this user end up here?" without reading every component.
+Then someone asks a question that should be easy, and nobody can answer it without reading every component:
 
-## The idea
+<div class="home-questions not-content">
+  <div>
+    <strong>Which paths exist?</strong>
+    <p>The answer is spread across a dozen components and a router.</p>
+  </div>
+  <div>
+    <strong>Can this step ever be reached?</strong>
+    <p>You find out when a user reports it, or never.</p>
+  </div>
+  <div>
+    <strong>Why did this user end up here?</strong>
+    <p>Reproducing it means clicking through the wizard by hand.</p>
+  </div>
+</div>
 
-```ts twoslash
-import { z } from "zod";
-import { defineFlow } from "@fieldtripjs/core";
+## How it works
 
-const checkout = defineFlow({
-  start: "country",
-  steps: {
-    country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
-    customer: {
-      fields: { kind: z.enum(["person", "company"]) },
-      next: [
-        { to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" },
-        { to: "done" },
-      ],
-    },
-    vat: { fields: { cvr: z.string().length(8) }, next: "done" },
-    done: {},
-  },
-});
-```
+<Steps>
+
+1. **Describe the flow.** Steps, fields and the conditions between them are data, typed from your schemas.
+
+   ```ts twoslash
+   import { z } from "zod";
+   import { defineFlow } from "@fieldtripjs/core";
+
+   const checkout = defineFlow({
+     start: "country",
+     steps: {
+       country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+       customer: {
+         fields: { kind: z.enum(["person", "company"]) },
+         next: [
+           { to: "vat", when: (v, all) => v.kind === "company" && all.country?.code === "DK" },
+           { to: "done" },
+         ],
+       },
+       vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+       done: {},
+     },
+   });
+   ```
+
+2. **Run it anywhere.** State is a plain object you can store, send to a server or test. Your components only render the current step.
+
+   ```ts twoslash
+   import { z } from "zod";
+   import { defineFlow } from "@fieldtripjs/core";
+   const checkout = defineFlow({
+     start: "country",
+     steps: {
+       country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+       customer: { fields: { kind: z.enum(["person", "company"]) }, next: "done" },
+       done: {},
+     },
+   });
+   // ---cut---
+   import { nextSync, setInputs, start } from "@fieldtripjs/core";
+
+   let state = start(checkout);
+   state = setInputs(checkout, state, { code: "DK" });
+   state = nextSync(checkout, state).state;
+   state.current; // "customer"
+   ```
+
+3. **Ask it questions.** List every path and find unreachable steps and dead ends in a unit test, before a user does.
+
+   ```ts twoslash
+   import { z } from "zod";
+   import { defineFlow } from "@fieldtripjs/core";
+   const checkout = defineFlow({
+     start: "country",
+     steps: {
+       country: { fields: { code: z.enum(["DK", "SE", "US"]) }, next: "customer" },
+       customer: { fields: { kind: z.enum(["person", "company"]) }, next: [{ to: "vat", when: (v) => v.kind === "company" }, { to: "done" }] },
+       vat: { fields: { cvr: z.string().length(8) }, next: "done" },
+       done: {},
+     },
+   });
+   // ---cut---
+   import { analyze, paths } from "@fieldtripjs/core";
+
+   paths(checkout);
+   // [["country", "customer", "vat", "done"],
+   //  ["country", "customer", "done"]]
+   analyze(checkout); // []
+   ```
+
+</Steps>
+
+## Why fieldtrip
 
 <CardGrid>
   <Card title="Typed end to end" icon="seti:typescript">
@@ -76,3 +154,17 @@ const checkout = defineFlow({
     Build flows in a form builder or with an LLM, and check them with precise, located issues. [Flows from JSON →](/fieldtrip/runtime/definitions/)
   </Card>
 </CardGrid>
+
+## Coming from something else?
+
+<CardGrid>
+  <LinkCard title="XState or Robot" description="Where fieldtrip fits next to general state machine libraries." href="/fieldtrip/compare/state-machines/" />
+  <LinkCard title="react-hook-form or SurveyJS" description="What a flow adds on top of a form library, and when you don't need one." href="/fieldtrip/compare/forms/" />
+</CardGrid>
+
+<div class="home-cta not-content">
+  <h2>Draw your own flow</h2>
+  <p>Paste a flow definition into the playground and watch fieldtrip draw it and check it. Nothing to install.</p>
+  <LinkButton href="/fieldtrip/playground/" icon="rocket">Open the playground</LinkButton>
+  <LinkButton href="/fieldtrip/getting-started/" variant="secondary" icon="right-arrow">Get started</LinkButton>
+</div>

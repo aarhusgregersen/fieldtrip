@@ -1,0 +1,44 @@
+---
+import { analyze, fromDefinition, paths } from "@fieldtripjs/core";
+import { questions, signup } from "../../home/demo";
+import { graphOf } from "../../playground/graph";
+import { layoutGraph } from "../../playground/layout";
+import LiveFlowView, { type LaidOutGraph } from "./LiveFlow";
+import "./home.css";
+
+const graph = graphOf(signup);
+const layout = layoutGraph(graph, "TB");
+const boxes = [...layout.nodes.values()];
+const laidOut: LaidOutGraph = {
+  graph,
+  nodes: Object.fromEntries(layout.nodes),
+  edges: Object.fromEntries(layout.edges),
+  width: Math.ceil(Math.max(...boxes.map((b) => b.x + b.width)) + 16),
+  height: Math.ceil(Math.max(...boxes.map((b) => b.y + b.height)) + 16),
+};
+
+const flow = fromDefinition(signup);
+const stats = [
+  { value: Object.keys(signup.steps).length, label: "steps" },
+  { value: paths(flow).length, label: "possible paths" },
+  { value: analyze(flow).length, label: "problems found" },
+];
+---
+
+<section class="home-demo not-content">
+  <p class="home-eyebrow">Try it: this is fieldtrip running in your browser</p>
+  <LiveFlowView client:visible definition={signup} questions={questions} laidOut={laidOut} />
+  <dl class="home-stats">
+    {
+      stats.map((s) => (
+        <div>
+          <dt>{s.label}</dt>
+          <dd>{s.value}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p class="home-stats-note">
+    Counted by <code>paths()</code> and <code>analyze()</code> when this page was built, without clicking through anything.
+  </p>
+</section>
