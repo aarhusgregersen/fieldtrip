@@ -44,6 +44,7 @@ export default defineConfig({
             "guides/running",
             "guides/testing",
             "guides/react",
+            "guides/adonis",
             "guides/server",
             "guides/analysis",
           ],

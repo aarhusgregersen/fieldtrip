@@ -33,7 +33,7 @@ const checkout = defineFlow({
 - **Testable without a browser.** `run(flow, answers)` plays answers through the flow, so every branch is a plain unit test. → [Testing](https://aarhusgregersen.github.io/fieldtrip/guides/testing/)
 - **Analyzable.** `paths(flow)` lists every route; `analyze(flow)` finds unreachable steps and dead ends. → [Analysis](https://aarhusgregersen.github.io/fieldtrip/guides/analysis/)
 - **Back means back.** `back()` follows the branch the user took, and answers from abandoned branches never leak into the result. → [Running a flow](https://aarhusgregersen.github.io/fieldtrip/guides/running/)
-- **Headless.** State is plain JSON; bring your own UI, storage and validator (any [Standard Schema](https://standardschema.dev)). Core has zero dependencies. → [React](https://aarhusgregersen.github.io/fieldtrip/guides/react/)
+- **Headless.** State is plain JSON; bring your own UI, storage and validator (any [Standard Schema](https://standardschema.dev)). Core has zero dependencies. → [React](https://aarhusgregersen.github.io/fieldtrip/guides/react/) · [AdonisJS](https://aarhusgregersen.github.io/fieldtrip/guides/adonis/)
 - **Flows from JSON.** Build flows in a form builder or with an LLM, and check them with located issues. → [Flows from JSON](https://aarhusgregersen.github.io/fieldtrip/runtime/definitions/)
 
 ## Packages
@@ -42,6 +42,7 @@ const checkout = defineFlow({
 |---|---|
 | [`@fieldtripjs/core`](packages/core) | The engine. Zero dependencies. |
 | [`@fieldtripjs/react`](packages/react) | Headless React bindings: `useFlow`, `createFlowContext`. |
+| [`@fieldtripjs/adonis`](packages/adonis) | AdonisJS integration: `ctx.flow()`, VineJS fields, `make:flow` and `flow:check`. |
 
 ## Example
 
