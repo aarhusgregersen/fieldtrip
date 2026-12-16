@@ -1,0 +1,104 @@
+{
+  "name": "@fieldtripjs/adonis",
+  "version": "0.1.0",
+  "description": "AdonisJS integration for @fieldtripjs/core: flow state per request, VineJS fields, validation errors and ace commands.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Martin Aarhus Gregersen",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aarhusgregersen/fieldtrip.git",
+    "directory": "packages/adonis"
+  },
+  "homepage": "https://aarhusgregersen.github.io/fieldtrip/guides/adonis/",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "@fieldtripjs/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./vine": {
+      "@fieldtripjs/source": "./src/vine.ts",
+      "types": "./dist/vine.d.ts",
+      "default": "./dist/vine.js"
+    },
+    "./fieldtrip_provider": {
+      "@fieldtripjs/source": "./src/provider.ts",
+      "types": "./dist/provider.d.ts",
+      "default": "./dist/provider.js"
+    },
+    "./commands": {
+      "@fieldtripjs/source": "./src/commands/main.ts",
+      "types": "./dist/commands/main.d.ts",
+      "default": "./dist/commands/main.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -r src/stubs/config src/stubs/make dist/stubs/",
+    "test": "vitest run --typecheck",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm build",
+    "check:exports": "rm -rf .pack && pnpm pack --pack-destination .pack > /dev/null && attw .pack/*.tgz --profile esm-only && publint run .pack/*.tgz && rm -rf .pack"
+  },
+  "peerDependencies": {
+    "@adonisjs/core": "^7.0.0",
+    "@adonisjs/session": "^8.0.0",
+    "@fieldtripjs/core": "workspace:^",
+    "@vinejs/vine": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@adonisjs/session": {
+      "optional": true
+    },
+    "@vinejs/vine": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@adonisjs/assembler": "^8.6.2",
+    "@adonisjs/core": "^7.7.2",
+    "@adonisjs/session": "^8.4.0",
+    "@fieldtripjs/core": "workspace:*",
+    "@types/node": "^24.19.5",
+    "@vinejs/vine": "^4.4.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./vine": {
+        "types": "./dist/vine.d.ts",
+        "default": "./dist/vine.js"
+      },
+      "./fieldtrip_provider": {
+        "types": "./dist/provider.d.ts",
+        "default": "./dist/provider.js"
+      },
+      "./commands": {
+        "types": "./dist/commands/main.d.ts",
+        "default": "./dist/commands/main.js"
+      }
+    }
+  },
+  "keywords": [
+    "forms",
+    "wizard",
+    "multi-step",
+    "state-machine",
+    "typescript",
+    "standard-schema",
+    "adonisjs",
+    "adonis",
+    "vinejs"
+  ]
+}

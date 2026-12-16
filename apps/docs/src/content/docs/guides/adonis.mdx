@@ -1,0 +1,215 @@
+---
+title: AdonisJS
+description: Run flows in an AdonisJS app with @fieldtripjs/adonis.
+---
+
+`@fieldtripjs/adonis` keeps a flow's state between requests and fits it into what AdonisJS already does: validation errors are flashed like VineJS's, fields can be VineJS schemas, and ace can generate and check flows.
+
+```sh
+npm install @fieldtripjs/core @fieldtripjs/adonis
+node ace configure @fieldtripjs/adonis
+```
+
+It needs AdonisJS 7. `configure`:
+
+- creates `config/fieldtrip.ts`,
+- registers the provider and the ace commands in `adonisrc.ts`,
+- adds a `#flows/*` import alias for `app/flows`.
+
+The default store keeps each visitor's state in their session, so install [`@adonisjs/session`](https://docs.adonisjs.com/guides/basics/session) if you haven't (`node ace add @adonisjs/session`).
+
+## Define a flow
+
+```sh
+node ace make:flow onboarding
+```
+
+creates `app/flows/onboarding.ts`. Fields can be any [Standard Schema](https://standardschema.dev); `vineFields` turns VineJS schemas into fields:
+
+```ts
+// app/flows/onboarding.ts
+import vine from '@vinejs/vine'
+import { defineFlow } from '@fieldtripjs/core'
+import { vineFields } from '@fieldtripjs/adonis/vine'
+
+export const onboarding = defineFlow({
+  id: 'onboarding',
+  start: 'company',
+  steps: {
+    company: {
+      fields: vineFields({ name: vine.string().trim(), employees: vine.number().min(1) }),
+      next: [{ to: 'enterprise', when: (v) => v.employees > 20 }, { to: 'useCase' }],
+    },
+    enterprise: { fields: vineFields({ seats: vine.number() }), next: 'done' },
+    useCase: { fields: vineFields({ useCase: vine.enum(['personal', 'team']) }), next: 'done' },
+    done: {},
+  },
+})
+```
+
+Each field is validated as a property of an object, so messages name it ("The employees field must be at least 1") and use the labels and messages of `vine.messagesProvider`. Settings like `vine.convertEmptyStringsToNull` apply too, as long as they're made at boot.
+
+`vineFields` doesn't need AdonisJS, so a flow that uses it can be shared with the browser.
+
+## Handle a step
+
+`ctx.flow(flow)` loads the flow's state for this request, or starts it, and returns a handle that saves every change:
+
+```ts
+// app/controllers/onboarding_controller.ts
+import type { HttpContext } from '@adonisjs/core/http'
+import { onboarding } from '#flows/onboarding'
+
+export default class OnboardingController {
+  async show({ flow, view }: HttpContext) {
+    const state = await flow(onboarding)
+    return view.render('onboarding', { flow: state.toJSON() })
+  }
+
+  async submit({ flow, request, response }: HttpContext) {
+    const state = await flow(onboarding)
+    await state.submit(request.all(), { step: request.input('_step') })
+
+    if (state.isComplete) {
+      await saveAccount(state.result())
+      await state.clear()
+      return response.redirect('/welcome')
+    }
+    return response.redirect('/onboarding')
+  }
+
+  async back({ flow, response }: HttpContext) {
+    await (await flow(onboarding)).back()
+    return response.redirect('/onboarding')
+  }
+}
+```
+
+`submit` takes the step's fields from the request and ignores everything else, like `_csrf`. A field that's missing counts as cleared, the way a browser leaves out an unchecked checkbox. Use `set` to save some fields without validating, e.g. for a draft.
+
+`toJSON()` is what a view needs: `current`, `status`, `path`, `forecast`, `visibleFields` and the current step's `inputs`.
+
+```edge
+{{-- resources/views/onboarding.edge --}}
+<h1>{{ flow.current }}</h1>
+<form method="POST" action="/onboarding">
+  {{ csrfField() }}
+  <input type="hidden" name="_step" value="{{ flow.current }}">
+  @each(field in flow.visibleFields)
+    <input name="{{ field }}" value="{{ old(field) || flow.inputs[field] || '' }}">
+    @inputError(field)
+      <p>{{ $messages.join(', ') }}</p>
+    @end
+  @end
+  <button>Next</button>
+</form>
+```
+
+## Validation errors
+
+When a step doesn't validate, `submit` keeps the inputs and throws a `FlowValidationException`. It has VineJS's code (`E_VALIDATION_ERROR`) and shape, so the exception handler treats it like a failed `request.validateUsing`:
+
+- forms are redirected back, with the errors flashed for `@inputError` and the input for `old()`,
+- Inertia gets them as `errors`,
+- JSON requests get a 422 with `{ errors: [{ field, message, rule, meta: { step } }] }`.
+
+`trySubmit` returns `{ ok: false, issues }` instead of throwing.
+
+## Forms from an earlier step
+
+Users press the browser's back button and resubmit an old page, or have the flow open in two tabs. Send the step a form was rendered for as `step` (the hidden `_step` input above), and `submit` goes back to that step first, like `back()` would, instead of applying its inputs to whatever step the user is on now.
+
+If that step isn't on the user's path any more, say it's on a branch they left, `submit` throws a `FlowStepException` (409, `E_FLOW_STEP_NOT_ON_PATH`). Catch it to send them to the current step instead.
+
+## Inertia
+
+Pass the snapshot as a prop:
+
+```ts
+async show({ flow, inertia }: HttpContext) {
+  const state = await flow(onboarding)
+  return inertia.render('onboarding', { flow: state.toJSON() })
+}
+```
+
+`toJSON().state` is the full state. To run the flow in the browser instead, give it to [`useFlow`](/fieldtrip/guides/react/) as `initialState` and post the result when it completes.
+
+## Where state is kept
+
+`config/fieldtrip.ts` picks the store:
+
+```ts
+import { defineConfig, stores } from '@fieldtripjs/adonis'
+
+export default defineConfig({
+  store: stores.session(),
+})
+```
+
+A store is three functions, created per request so it can read the user or the session. One that keeps flows in the database:
+
+```ts
+import type { FlowStoreFactory } from '@fieldtripjs/adonis'
+import FlowRun from '#models/flow_run'
+
+export const database: FlowStoreFactory = (ctx) => {
+  const userId = ctx.auth.getUserOrFail().id
+  return {
+    get: async (key) => (await FlowRun.query().where({ userId, key }).first())?.state,
+    set: async (key, state) => void (await FlowRun.updateOrCreate({ userId, key }, { state })),
+    delete: async (key) => void (await FlowRun.query().where({ userId, key }).delete()),
+  }
+}
+```
+
+State is stored under the flow's `id`. Pass `key` to keep several runs of one flow apart, and `store` to use another store for one flow:
+
+```ts
+const state = await flow(application, { key: `application:${params.id}`, store: database })
+```
+
+A stored state whose steps no longer exist in the flow starts over (see [flow versioning](/fieldtrip/reference/status/)).
+
+## Check flows in CI
+
+```sh
+node ace flow:check
+```
+
+runs [`analyze`](/fieldtrip/guides/analysis/) on every flow exported from `app/flows` and exits with 1 if any has unreachable steps, dead ends or transitions that never run. Pass files or directories to check others.
+
+## Testing
+
+`stores.memory()` keeps states in one map shared by every request, which is what you want in tests:
+
+```ts
+// config/fieldtrip.ts
+import app from '@adonisjs/core/services/app'
+import { defineConfig, stores } from '@fieldtripjs/adonis'
+
+export default defineConfig({
+  store: app.inTest ? stores.memory() : stores.session(),
+})
+```
+
+The routing itself doesn't need HTTP: test it with [`run`](/fieldtrip/guides/testing/).
+
+## Reference
+
+| `ctx.flow(flow, options?)` | |
+|---|---|
+| `key` | Where the state is stored. Default: the flow's `id`. |
+| `store` | A store for this call instead of the configured one. |
+
+Calls with the same key in one request share a handle.
+
+| Handle | |
+|---|---|
+| `current`, `status`, `isComplete`, `path`, `inputs`, `state` | The state. `inputs` is the current step's. |
+| `forecast()`, `visibleFields()`, `result()`, `pathInputs()` | Like core's functions of the same name. |
+| `submit(inputs, { step? })` | Validates the step and moves on. Throws `FlowValidationException` or `FlowStepException`. |
+| `trySubmit(inputs, { step? })` | Same, returning `{ ok: true }` or `{ ok: false, issues }`. |
+| `set(inputs, step?)` | Saves the given fields without validating. |
+| `back()`, `goTo(step)` | Back one step, or to an earlier step on the path. |
+| `reset()`, `clear()` | Start over, or also remove the state from the store. |
+| `toJSON()` | A snapshot for views. |

@@ -3,3 +3,4 @@ dist
 .pack
 *.swp
 .astro
+packages/adonis/test/tmp

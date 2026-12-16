@@ -1,0 +1,13 @@
+{{{
+  exports({ to: app.configPath('fieldtrip.ts') })
+}}}
+import { defineConfig, stores } from '@fieldtripjs/adonis'
+
+export default defineConfig({
+  /**
+   * Where a flow's state is kept between requests. The session store
+   * keeps one state per flow and visitor; write your own FlowStore to
+   * keep it in the database instead.
+   */
+  store: stores.session(),
+})

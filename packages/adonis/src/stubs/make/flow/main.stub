@@ -1,0 +1,22 @@
+{{#var flowName = string.camelCase(entity.name)}}
+{{#var flowFileName = string.snakeCase(entity.name) + '.ts'}}
+{{{
+  exports({
+    to: app.makePath('app/flows', entity.path, flowFileName)
+  })
+}}}
+import vine from '@vinejs/vine'
+import { defineFlow } from '@fieldtripjs/core'
+import { vineFields } from '@fieldtripjs/adonis/vine'
+
+export const {{ flowName }} = defineFlow({
+  id: '{{ string.snakeCase(entity.name) }}',
+  start: 'start',
+  steps: {
+    start: {
+      fields: vineFields({ name: vine.string().trim() }),
+      next: 'done',
+    },
+    done: {},
+  },
+})
