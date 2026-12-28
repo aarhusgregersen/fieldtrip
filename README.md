@@ -50,7 +50,7 @@ const checkout = defineFlow({
 
 ## Status
 
-v0.6, used in production. See [Status and roadmap](https://aarhusgregersen.github.io/fieldtrip/reference/status/) for what isn't supported yet.
+v0.7, used in production. See [Status and roadmap](https://aarhusgregersen.github.io/fieldtrip/reference/status/) for what isn't supported yet.
 
 ## Contributing
 

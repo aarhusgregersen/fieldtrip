@@ -1,6 +1,6 @@
 {
   "name": "@fieldtripjs/adonis",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AdonisJS integration for @fieldtripjs/core: flow state per request, VineJS fields, validation errors and ace commands.",
   "type": "module",
   "license": "MIT",

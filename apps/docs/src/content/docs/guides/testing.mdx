@@ -41,3 +41,4 @@ expect(outcome.status).toEqual("complete");
 - Answers that go round a cycle forever (e.g. "edit again?" answered yes) stop with `"looped"` instead of hanging. A step may be visited more than once: it counts as a loop only when a step is reached with the same answers known as on an earlier visit, so `path` shows the repeated lap.
 - Steps without fields, like a final `done: {}`, are submitted for you, so you don't need to list them.
 - `runSync` is the synchronous version.
+- To start a real user partway through a flow, use [`startWith`](/fieldtrip/guides/running/#starting-with-known-answers) instead: it keeps answers to later steps and never completes the flow.

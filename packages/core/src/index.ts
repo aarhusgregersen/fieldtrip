@@ -47,6 +47,7 @@ export {
 } from "./session.js";
 export { analyze, edges, paths, terminals, type Diagnostic, type Edge } from "./analyze.js";
 export { run, runSync, type Answers, type RunResult } from "./run.js";
+export { startWith, startWithSync } from "./start-with.js";
 export {
   advance,
   advanceSync,

@@ -23,6 +23,7 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 | Export | Signature | Guide |
 |---|---|---|
 | `start` | `(flow) → FlowState` | [Running a flow](/fieldtrip/guides/running/) |
+| `startWith`, `startWithSync` | `(flow, answers) → FlowState` — start at the first step that still needs the user | [Starting with known answers](/fieldtrip/guides/running/#starting-with-known-answers) |
 | `setInputs` | `(flow, state, inputs, step?) → FlowState` | [Running a flow](/fieldtrip/guides/running/) |
 | `next`, `nextSync` | `(flow, state) → { ok: true, state } \| { ok: false, state, issues }` | [Running a flow](/fieldtrip/guides/running/) |
 | `back` | `(flow, state) → FlowState` | [Going back](/fieldtrip/guides/running/#going-back) |
@@ -58,7 +59,7 @@ description: Every export of @fieldtripjs/core, with links to the guides that ex
 |---|---|
 | `FlowDefinitionError` | A flow or definition is invalid, including a step with both `end` and `next` |
 | `FlowStuckError` | No transition matches, a hidden step can't be skipped, or a dead end is reached |
-| `FlowStateError` | `restore` gets a state that doesn't fit the flow, or `run`/`advance` get answers for unknown steps or fields |
+| `FlowStateError` | `restore` gets a state that doesn't fit the flow, or `startWith`/`run`/`advance` get answers for unknown steps or fields |
 | `FlowAsyncError` | A `…Sync` function meets an async schema |
 
 ## Types

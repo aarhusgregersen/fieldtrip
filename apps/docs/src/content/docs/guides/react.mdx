@@ -102,6 +102,28 @@ export function App() {
 - `setInputs({ squareMeters: "120" }, "sqm")` writes to any step without moving the flow, e.g. to prefill later steps from an address lookup. Without a step it writes several fields to the current step at once. Only the current step's issues are cleared, and only for the fields written.
 - Writing to a step the user has already passed changes its inputs, not its values: `values` and `forecast` pick up the change once the user goes back and submits that step again.
 
+## Starting with known answers
+
+Pass the state from [`startWithSync`](/fieldtrip/guides/running/#starting-with-known-answers) as `initialState` to skip what you already know:
+
+```tsx twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { startWithSync } from "@fieldtripjs/core";
+import { useFlow } from "@fieldtripjs/react";
+import { useState } from "react";
+
+function Onboarding({ companyName, employees }: { companyName: string; employees: number }) {
+  const [initialState] = useState(() =>
+    startWithSync(onboarding, { company: { name: companyName, employees } }),
+  );
+  const flow = useFlow(onboarding, { initialState });
+  return <p>Step: {flow.step}</p>;
+}
+```
+
+`reset()` still starts over from the flow's first step, without the known answers.
+
 ## Saving progress
 
 Pass `initialState` and `onChange` to resume a flow and save it as it changes:

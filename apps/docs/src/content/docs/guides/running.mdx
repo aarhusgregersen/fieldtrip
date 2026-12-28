@@ -91,6 +91,35 @@ state = setInputs(onboarding, state, { storeUrl: "https://acme.shop" }, "shopify
 
 Pass a step name to write to another step, e.g. to prefill it from a lookup. Writing to a step the user already passed only changes its inputs: the result changes once the user goes back and submits it again.
 
+## Starting with known answers
+
+When some answers are known up front, e.g. from a link or the user's account, `startWith` starts the flow at the first step that still needs the user:
+
+```ts twoslash
+import { onboarding } from "./src/flows/onboarding";
+// ---cut---
+import { startWith } from "@fieldtripjs/core";
+
+const state = await startWith(onboarding, {
+  company: { name: "Acme", employees: 3 },
+  shopify: { storeUrl: "https://acme.shop" },
+});
+
+state.current; // "useCase"
+```
+
+- Answers to later steps are kept: if the user picks `ecommerce` here, the store URL is already filled in.
+- The steps before it count as answered. They are in `path` and `result`, and `back` goes to them, so the user can still change them.
+- It stops at an answer that isn't valid, and keeps it for the user to correct.
+- It never completes the flow. When every answer is known, it stops at the last step with fields, for the user to submit.
+- Steps without fields before that, like a welcome screen, are passed.
+- If the answers lead back to a step it already passed, it stops there.
+- Leave out steps you have no answers for. A step given as `{}` counts as answered, and passes if all its fields are optional.
+
+[`run`](/fieldtrip/guides/testing/) also plays answers through a flow, but is meant for tests: it goes all the way to the end, and reports how it went.
+
+To start at the first step with later steps filled in, use `setInputs` as above.
+
 ## Saving and resuming
 
 State is plain JSON:
@@ -129,7 +158,7 @@ forecast(onboarding, state); // ["company", "useCase", "invite", "done"]
 
 ## Synchronous versions
 
-`next`, `validateStep` and `run` are async because a schema may be. When all of a flow's schemas are synchronous, `nextSync`, `validateStepSync` and `runSync` do the same without a promise, e.g. for render and `useState` initializers. They throw `FlowAsyncError` if a schema turns out to be async.
+`next`, `validateStep`, `startWith` and `run` are async because a schema may be. When all of a flow's schemas are synchronous, `nextSync`, `validateStepSync`, `startWithSync` and `runSync` do the same without a promise, e.g. for render and `useState` initializers. They throw `FlowAsyncError` if a schema turns out to be async.
 
 ## Errors
 
@@ -137,5 +166,5 @@ forecast(onboarding, state); // ["company", "useCase", "invite", "done"]
 |---|---|
 | `FlowDefinitionError` | The flow itself is invalid: unknown start step or transition target, or a step with both `end` and `next`. |
 | `FlowStuckError` | No transition matches, a hidden step has no unconditional transition to skip by, or a [dead end](/fieldtrip/guides/defining-flows/#outcomes-and-end-steps) is reached. |
-| `FlowStateError` | `restore` gets a state that doesn't fit the flow, or `run`/`advance` get answers for unknown steps or fields. |
+| `FlowStateError` | `restore` gets a state that doesn't fit the flow, or `startWith`/`run`/`advance` get answers for unknown steps or fields. |
 | `FlowAsyncError` | A `…Sync` function meets an async schema. |
