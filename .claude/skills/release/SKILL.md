@@ -72,7 +72,8 @@ npm whoami            # if it fails: npm login (browser), then whoami again
 pnpm -r publish --dry-run
 pnpm -r publish
 
-git tag core-vX.Y.Z react-vX.Y.Z adonis-vX.Y.Z   # only the packages released
+# only the packages released; git tag takes one name at a time
+for t in core-vX.Y.Z react-vX.Y.Z adonis-vX.Y.Z; do git tag $t; done
 git push origin core-vX.Y.Z react-vX.Y.Z adonis-vX.Y.Z
 ```
 
@@ -92,3 +93,5 @@ npm view @fieldtripjs/react version
 npm view @fieldtripjs/adonis version
 git ls-remote --tags origin
 ```
+
+A new version can be a 404 on npm for a few minutes after "Published package …". Wait and check again before concluding that the publish failed.
